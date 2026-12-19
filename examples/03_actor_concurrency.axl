@@ -1,7 +1,7 @@
 // 03_actor_concurrency.axl — Конкурентность без блокировок и общих данных
 
 require cap[Console.Out]
-require cap[Actor.Spawn]
+require cap[Actor.Spawn, IO]
 
 intent "Запуск изолированных акторов и обмен сообщениями" {
     print("Запущен супервизор акторов AxiomLang...")

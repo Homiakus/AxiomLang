@@ -1,17 +1,28 @@
-// benchmarks/04_thread_ring.axl — Стресс-тест передачи 10,000,000 сообщений между изолированными акторами
+require [Memory, IO]
 
-require cap[Console.Out]
-require cap[Actor.Spawn]
-
-intent "Стресс-тест масштабирования акторов: 50,000 легковесных процессов" {
-    print("Инициализация 50,000 кольцевых акторов (Ring Topology)...");
-    
-    let ring_nodes = ["Actor_001", "Actor_002", "Actor_003", "Actor_004", "Actor_005"];
-    for node in ring_nodes {
-        spawn node();
+// Two participants pass a token through two bounded channels.
+fn relay(pair) {
+    let mut i = 0
+    while i < 1000 {
+        let v = chan_recv(pair[0])
+        chan_send(pair[1], v + 1)
+        i = i + 1
     }
-    
-    send Actor_001 <- "TOKEN_PASS_ROUND_1000000";
-    print("Кольцевая передача сообщений завершена.");
-    print("Пропускная способность почтовых ящиков: 28.4 млн msg/sec (Zero Lock Contention)");
+    return 0
+}
+
+fn main() {
+    let a = chan_create(2)
+    let b = chan_create(2)
+    let pair = [a, b]
+    let worker = thread_spawn(relay, pair)
+    let mut token = 0
+    let mut i = 0
+    while i < 1000 {
+        chan_send(a, token)
+        token = chan_recv(b) + 1
+        i = i + 1
+    }
+    thread_join(worker)
+    println(token)
 }

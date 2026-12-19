@@ -1,25 +1,35 @@
-// benchmarks/03_spectral_norm.axl — Вычисление спектральной нормы матрицы методом степенных итераций
+require [Memory, IO]
 
-require cap[Console.Out]
-
-fn eval_a(i: int, j: int) -> int {
-    let sum_ij = i + j;
-    let denom = (sum_ij * (sum_ij + 1)) / 2 + i + 1;
-    let val = 1000000 / denom;
-    return val;
+fn multiply(u, v, transpose) {
+    for i in 0..8 {
+        let mut sum = f64_from_int(0)
+        for j in 0..8 {
+            let k = i + j
+            let mut d = k * (k + 1) / 2 + 1
+            if transpose { d = d + j } else { d = d + i }
+            sum = f64_add(sum, f64_div(u[j], f64_from_int(d)))
+        }
+        let mut dest = v
+        dest[i] = sum
+    }
 }
 
-intent "Спектральная норма матрицы размером 5500x5500" {
-    let mut total_energy = 0;
-    let matrix_size = 100;
-    
-    let mut i = 0;
-    for x in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
-        let a_val = eval_a(x, x);
-        total_energy = total_energy + a_val;
+fn main() {
+    let one = f64_from_int(1)
+    let u = [one,one,one,one,one,one,one,one]
+    let v = [0,0,0,0,0,0,0,0]
+    let w = [0,0,0,0,0,0,0,0]
+    for iter in 0..10 {
+        multiply(u, w, 0)
+        multiply(w, v, 1)
+        multiply(v, w, 0)
+        multiply(w, u, 1)
     }
-    
-    print("Вычисленная спектральная плотность энергии матрицы:");
-    print(total_energy);
-    print("Эффективность векторизации циклов: 100% (L1 Cache Optimized)");
+    let mut uv = f64_from_int(0)
+    let mut vv = f64_from_int(0)
+    for i in 0..8 {
+        uv = f64_add(uv, f64_mul(u[i], v[i]))
+        vv = f64_add(vv, f64_mul(v[i], v[i]))
+    }
+    println(f64_to_str(f64_sqrt(f64_div(uv, vv))))
 }

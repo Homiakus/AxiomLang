@@ -17,6 +17,7 @@
 .equ O_RDONLY,   0
 .equ O_WRONLY,   1
 .equ O_CREAT,    64
+.equ O_EXCL,     128
 .equ O_TRUNC,    512
 
 .equ PROT_READ,  1

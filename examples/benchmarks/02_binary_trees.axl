@@ -1,29 +1,22 @@
-// benchmarks/02_binary_trees.axl — Стресс-тест аллокаций и сборщика мусора (Binary Trees)
+require [Memory, IO]
 
-require cap[Console.Out]
-
-struct TreeNode {
-    val: int,
-    depth: int,
-    has_children: bool
+// Heap nodes are pairs of child handles. Zero is the empty tree.
+fn build_tree(depth: int) {
+    if depth == 0 { return 0 }
+    let left = build_tree(depth - 1)
+    let right = build_tree(depth - 1)
+    return [left, right]
 }
 
-fn count_tree_nodes(depth: int) -> int {
-    if depth == 0 {
-        return 1;
-    }
-    let sub = count_tree_nodes(depth - 1);
-    let total = 1 + sub + sub;
-    return total;
+fn count_nodes(tree) {
+    if tree == 0 { return 0 }
+    return 1 + count_nodes(tree[0]) + count_nodes(tree[1])
 }
 
-intent "Стресс-тест построения и обхода глубоких бинарных деревьев" {
-    let max_depth = 16;
-    let node_count = count_tree_nodes(max_depth);
-    
-    print("Глубина дерева (max_depth):");
-    print(max_depth);
-    print("Общее количество узлов дерева:");
-    print(node_count);
-    print("Задержка GC (GC Jitter): 0.00 ns (Zero GC Model)");
+fn main() {
+    let mark = arena_mark()
+    let root = build_tree(16)
+    println(count_nodes(root))
+    println(arena_used() - mark)
+    arena_reset(mark)
 }

@@ -531,7 +531,15 @@ parse_u64_slice:
     call parse_param_list
     movq %rax, AST_OFF_RIGHT_PTR(%r12)
 
-    # Skip optional return type annotation until '{' or EOF
+    cmpq $TOK_MINUS, cur_tok_type(%rip)
+    jne .L_df_ret_type
+    call next_tok
+    cmpq $TOK_GT, cur_tok_type(%rip)
+    jne .L_df_err
+    call next_tok
+    call annotation_type
+    movq %rax, AST_OFF_VAL(%r12)
+    # Consume annotation until '{' or EOF
 .L_df_ret_type:
     movq cur_tok_type(%rip), %rax
     cmpq $TOK_LBRACE, %rax
@@ -593,34 +601,8 @@ parse_param_list:
     cmpq $TOK_COLON, cur_tok_type(%rip)
     jne .L_ppl_link
     call next_tok
-    cmpq $TOK_IDENT, cur_tok_type(%rip)
-    jne .L_ppl_link
-    movq p_src_ptr(%rip), %rcx
-    addq cur_tok_start(%rip), %rcx
-    movq cur_tok_len(%rip), %rdx
-    cmpq $3, %rdx
-    je .L_ppl_chk_t3
-    cmpq $6, %rdx
-    je .L_ppl_chk_str
-    jmp .L_ppl_tnext
-.L_ppl_chk_t3:
-    cmpb $'i', (%rcx)
-    jne .L_ppl_chk_str
-    cmpb $'n', 1(%rcx)
-    jne .L_ppl_tnext
-    cmpb $'t', 2(%rcx)
-    jne .L_ppl_tnext
-    movq $1, AST_OFF_VAL(%r14)
-    jmp .L_ppl_tnext
-.L_ppl_chk_str:
-    cmpb $'s', (%rcx)
-    jne .L_ppl_tnext
-    cmpb $'t', 1(%rcx)
-    jne .L_ppl_tnext
-    cmpb $'r', 2(%rcx)
-    jne .L_ppl_tnext
-    movq $2, AST_OFF_VAL(%r14)
-.L_ppl_tnext:
+    call annotation_type
+    movq %rax, AST_OFF_VAL(%r14)
     call next_tok
 
 .L_ppl_link:
@@ -863,9 +845,11 @@ parse_stmt:
     ret
 
 .L_st_let:
+    xorq %r14, %r14
     call next_tok
     cmpq $TOK_MUT, cur_tok_type(%rip)
     jne .L_sl_name
+    movq $256, %r14
     call next_tok
 .L_sl_name:
     movq $AST_LET, %rdi
@@ -885,9 +869,12 @@ parse_stmt:
     jne .L_sl_eq
     call next_tok
     cmpq $TOK_IDENT, cur_tok_type(%rip)
-    jne .L_sl_eq
+    jne .L_sl_err
+    call annotation_type
+    orq %rax, %r14
     call next_tok
 .L_sl_eq:
+    movq %r14, AST_OFF_VAL(%r12)
     cmpq $TOK_ASSIGN, cur_tok_type(%rip)
     jne .L_sl_err
     call next_tok
@@ -1838,4 +1825,40 @@ parse_primary:
     popq %r13
     popq %r12
     leave
+    ret
+
+# AST_FN and AST_LET store scalar type in low byte. Bit 8 marks mutable bindings.
+.section .text
+annotation_type:
+    cmpq $TOK_IDENT, cur_tok_type(%rip)
+    jne .L_ann_bad
+    movq p_src_ptr(%rip), %rdi
+    addq cur_tok_start(%rip), %rdi
+    movq cur_tok_len(%rip), %rcx
+    cmpq $6, %rcx
+    je .L_ann_string
+    cmpq $3, %rcx
+    jne .L_ann_bad
+    cmpw $0x6e69, (%rdi)
+    jne .L_ann_str
+    cmpb $116, 2(%rdi)
+    jne .L_ann_bad
+    movq $1, %rax
+    ret
+.L_ann_string:
+    cmpl $0x69727473, (%rdi)
+    jne .L_ann_bad
+    cmpw $0x676e, 4(%rdi)
+    jne .L_ann_bad
+    jmp .L_ann_ok
+.L_ann_str:
+    cmpw $0x7473, (%rdi)
+    jne .L_ann_bad
+    cmpb $114, 2(%rdi)
+    jne .L_ann_bad
+.L_ann_ok:
+    movq $2, %rax
+    ret
+.L_ann_bad:
+    movq $255, %rax
     ret

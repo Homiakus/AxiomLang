@@ -40,7 +40,8 @@ build-lsp:
 	@echo "==> Building Pure ASM LSP Server $(LSP_SERVER)..."
 	@mkdir -p $(BIN_DIR) build/
 	as -g -o build/axiom_lsp_asm.o src_asm/lsp/main.s
-	ld -o $(LSP_SERVER) build/axiom_lsp_asm.o
+	as -g -I. -o build/lsp_lexer.o src_asm/core/lexer.s
+	ld -o $(LSP_SERVER) build/axiom_lsp_asm.o build/lsp_lexer.o
 	@echo "==> $(LSP_SERVER) built successfully."
 
 build-stage1: build-asm
@@ -133,7 +134,7 @@ test: build-asm build-axpm build-lsp
 	@rm -f /tmp/axl_int1 /tmp/axl_int2 /tmp/axl_int3 /tmp/axl_int4 /tmp/axl_int5 /tmp/axl_int6 /tmp/axl_int7 /tmp/axl_int8 /tmp/axl_int9 /tmp/axl_int10 /tmp/axl_int11 /tmp/axl_int12 /tmp/axl_io_test.txt
 	@echo "==> Running AXPM Package Suite..."
 	./$(AXPM) test
-	@echo "==> Running Stage 1 Self-Hosting Bootstrap Check..."
+	@echo "==> Running Stage 1 Literal Output Subset Check..."
 	./$(ASM_COMPILER) src_axl/main.axl -o /tmp/axl_stage1_test > /dev/null
 	@test "$$(/tmp/axl_stage1_test examples/01_hello_world.axl)" = "Stage1 Lexer [examples/01_hello_world.axl] tokens: 23" || (echo "Stage1 bootstrap check failed"; exit 1)
 	@/tmp/axl_stage1_test examples/01_hello_world.axl -S /tmp/axl_s1.s > /dev/null
@@ -163,3 +164,7 @@ run-examples: build-asm
 	./$(ASM_COMPILER) examples/17_range_loop_demo.axl -run
 	./$(ASM_COMPILER) examples/18_autocap_toplevel.axl -run
 	./$(ASM_COMPILER) examples/19_pipeline_demo.axl -run
+
+.PHONY: verify
+verify: build-stage1 build-axpm build-lsp
+	python3 tests/verify.py

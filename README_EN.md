@@ -1,23 +1,8 @@
 # AxiomLang
 
-**AxiomLang** is a strictly typed systems programming language engineered for verifiable memory safety and bounded, deterministic execution time.
+**AxiomLang** is an experimental Linux x86-64 systems language. Its assembly compiler invokes GNU as and ld. Programs use Linux syscalls without libc.
 
-The compiler toolchain (`axlc_asm`) and package manager (`axpm`) are distributed as lightweight standalone binaries without external dynamic library dependencies, communicating directly with the Linux kernel via raw system calls.
-
----
-
-## Core Capabilities
-
-- **Predictable Performance**: Statically compiled x86_64 machine code featuring sub-microsecond cold starts and binary footprints starting at a few kilobytes.
-- **Mandate Capability Arena (MCA) Memory Model**:
-  - Direct region allocation via `sys_mmap` with $O(1)$ 8-byte aligned bump allocation.
-  - Scope-level access control enforced through bitmask capabilities (`CAP_MEM_READ`, `CAP_MEM_WRITE`, `CAP_MEM_GROW`).
-  - $O(1)$ scope rewinds and full arena deallocation upon scope exit, completely eliminating memory fragmentation.
-- **Integrated Package Manager (`axpm`)**: Workspace initialization, local dependency resolution, project builds, and test runs driven by a single unified command.
-- **Standard DWARF Debugging (GDB / LLDB)**: Automatic generation of `.debug_line` tables providing exact mapping from emitted machine instructions back to `.axl` source lines.
-- **Static Invariant Verification**: Built-in compile-time bounds checking and division-by-zero validation.
-
----
+Scalar annotations, arrays, functions, structs, strings, SSE2 and manual arena operations are supported. Type and capability checks are partial. Memory safety, bounded latency and cross-language performance claims have not been established. Stage 1 supports literal output only.
 
 ## Prerequisites and Building
 
@@ -38,36 +23,16 @@ The build process produces two binaries in `bin/`:
 ### 1. Initialize a Project
 Create a new project workspace:
 ```bash
-./bin/axpm init my_service
+export PATH="$PWD/bin:$PATH"
+mkdir my_service && cd my_service
+axpm init my_service
+axpm build
+axpm run
+mkdir tests
+printf 'fn main() { return 0 }\n' > tests/main.axl
+axpm test
+cd ..
 ```
-
-This generates the `axiom.pkg` manifest and a starter entry point at `src/main.axl`:
-```axiom
-require [Memory, IO]
-
-intent "Production microservice"
-cap memory [Scope: Arena, Max: 64KB]
-
-fn main() {
-    println("[✓] Service running under MCA memory model.")
-}
-```
-
-### 2. Build and Run
-```bash
-# Compile the project
-./bin/axpm build
-
-# Execute the resulting binary
-./bin/axpm run
-```
-
-### 3. Run Invariant Tests
-```bash
-./bin/axpm test
-```
-
----
 
 ## Direct Usage of `axlc_asm`
 
@@ -95,46 +60,11 @@ gdb ./app
 
 ---
 
-## Verification Test Suite
+## Verification
 
-A complete verification test suite is maintained under `tests/pure_asm/`:
+Run `make` and `make verify` with Python 3 and GNU binutils. Verification includes exit codes, reference calculations, DWARF line mappings, CLI and LSP tests.
 
-| Test File | Verification Target |
-| :--- | :--- |
-| [`01_hello_world.axl`](tests/pure_asm/01_hello_world.axl) | Streaming I/O (`sys_write`) and exit code verification (`sys_exit`). |
-| [`02_mca_arena.axl`](tests/pure_asm/02_mca_arena.axl) | MCA page mapping, boundary enforcement, and $O(1)$ scope reclamation. |
-| [`03_arithmetic.axl`](tests/pure_asm/03_arithmetic.axl) | Integer arithmetic, bitwise operations, and constant folding. |
-| [`04_actor_mandate.axl`](tests/pure_asm/04_actor_mandate.axl) | Actor context isolation and capability-checked message passing. |
-| [`05_dwarf_debug.axl`](tests/pure_asm/05_dwarf_debug.axl) | DWARF symbol generation and debugger breakpoint alignment. |
-
-Run the full suite:
-```bash
-make test
-```
-
----
-
-## Project Structure
-
-```text
-AxiomLang/
-├── bin/                 # Compiled binaries (axlc_asm, axpm)
-├── src_asm/             # Freestanding assembly toolchain sources
-│   ├── main.s           # Compiler entry point and CLI option dispatcher
-│   ├── compiler.s       # Lexer, parser, and machine instruction emitter
-│   ├── mca_runtime.s    # Mandate Capability Arena runtime (sys_mmap)
-│   ├── debug/dwarf.s    # DWARF line number emitter (.debug_line)
-│   ├── axpm/            # Native package manager sources
-│   └── include/         # System call numbers, tokens, and MCA structures
-├── tests/pure_asm/      # Formal verification test specifications
-├── examples/            # Reference programs, graphics, and algorithms
-├── editors/vscode/      # Visual Studio Code syntax highlighting
-├── Makefile             # Build automation
-├── README.md            # Documentation (Russian)
-└── README_EN.md         # Documentation (English)
-```
-
----
+Run installed `axpm init NAME` in an empty directory. Existing files are preserved. Place axlc_asm beside axpm. The test command requires tests/main.axl. Dependency installation is not supported.
 
 ## License
 

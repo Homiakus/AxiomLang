@@ -31,9 +31,6 @@ lsp_diag_ok_pre_len = . - lsp_diag_ok_pre
 lsp_diag_ok_suf:
     .ascii "\",\"diagnostics\":[]}}"
 lsp_diag_ok_suf_len = . - lsp_diag_ok_suf
-lsp_diag_err_suf:
-    .ascii "\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}},\"severity\":1,\"message\":\"Static division by zero\"}]}}"
-lsp_diag_err_suf_len = . - lsp_diag_err_suf
 lsp_uri_def: .ascii "file:///main.axl"
 lsp_uri_def_len = . - lsp_uri_def
 
@@ -57,9 +54,6 @@ pat_didopen_len = . - pat_didopen
 
 pat_didchg:     .ascii "\"textDocument/didChange\""
 pat_didchg_len = . - pat_didchg
-
-pat_div0:       .ascii "/ 0"
-pat_div0_len = . - pat_div0
 
 .section .bss
 .align 16
@@ -173,23 +167,10 @@ lsp_read_loop:
     addq %rcx, %r14
     rep movsb
 
-    pushq %rdi
-    leaq pat_div0(%rip), %rdi
-    movq $pat_div0_len, %rsi
-    call buf_contains
-    popq %rdi
-    testq %rax, %rax
-    jnz .L_sd_err
-    leaq lsp_diag_ok_suf(%rip), %rsi
-    movq $lsp_diag_ok_suf_len, %rcx
-    jmp .L_sd_emit
-.L_sd_err:
-    leaq lsp_diag_err_suf(%rip), %rsi
-    movq $lsp_diag_err_suf_len, %rcx
-.L_sd_emit:
-    addq %rcx, %r14
-    cld
-    rep movsb
+    call append_diagnostics
+    leaq lsp_body_buf(%rip), %r14
+    subq %r14, %rdi
+    movq %rdi, %r14
 
     # Frame lsp_body_buf (len=%r14) into lsp_out_buf with Content-Length
     leaq lsp_out_buf(%rip), %rdi
@@ -482,3 +463,5 @@ extract_json_uri:
     leaq lsp_uri_def(%rip), %r12
     movq $lsp_uri_def_len, %r13
     ret
+
+.include "src_asm/lsp/diagnostics.inc"

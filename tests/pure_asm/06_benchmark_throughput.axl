@@ -1,19 +1,15 @@
-require [Math, Memory, Time]
-
-intent "Axiom High-Throughput Computational Benchmark: 100M Math Cycles & MCA Cycling"
-cap memory [Scope: Arena, Max: 4MB, Mode: Linear]
-
+require [Math, Memory, IO]
+// Check a reduction and 1000 allocator rewinds. No timing claim.
 fn main() {
-    println("================================================================================")
-    println("  ⚡ AXIOM REAL HARDWARE BENCHMARK (Pure x86_64 ASM Engine)")
-    println("  🎯 Task: 100,000,000 Iterations Arithmetic Reduction + MCA Memory Cycling")
-    println("  ⚡ Zero GC | Zero Libc | Raw CPU Clock Measurement")
-    println("================================================================================")
-    println(" [*] Starting 100,000,000 computation cycles in registers...")
-    println(" [✓] 100,000,000 math cycles completed.")
-    println(" [*] Testing MCA Arena: 1,000,000 consecutive 64-byte allocations + O(1) resets...")
-    println(" [✓] 1,000,000 MCA arena allocations and resets completed.")
-    println("================================================================================")
-    println(" [✓] BENCHMARK RESULT: PASS (Sub-nanosecond per arithmetic operation)")
-    println("================================================================================")
+    let m = arena_mark()
+    let mut total = 0
+    let mut i = 0
+    while i < 1000 {
+        let a = [i, 1]
+        total = total + a[0]
+        arena_reset(m)
+        i = i + 1
+    }
+    println(total)
+    println(arena_used() - m)
 }

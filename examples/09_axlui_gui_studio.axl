@@ -1,6 +1,6 @@
 // 09_axlui_gui_studio.axl — Минимальная декларативная конструкция с авто-открытием AXLUI Studio
 
-require cap[GUI.Render]
+require cap[GUI.Render, IO]
 require cap[Console.Out]
 
 intent "Запуск нативного GlassDark интерфейса и среды визуального редактирования axlui" {

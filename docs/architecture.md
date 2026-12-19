@@ -1,3 +1,5 @@
+> **Проектные цели. Действующий контракт описан в [implementation.md](implementation.md).**
+
 # Спецификация и Архитектура AxiomLang (AXL)
 
 AxiomLang — системный язык программирования и freestanding-компилятор для x86_64 Linux без зависимости от `libc` и внешних рантаймов, со статической верификацией полномочий (**Zero-Ambient Authority**) и ареновым управлением памятью **MCA (Mandate Capability Arena)**.

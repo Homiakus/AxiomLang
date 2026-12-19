@@ -1,28 +1,19 @@
-// benchmarks/01_nbody.axl — Гравитационная симуляция N-тел (SIMD & FP64 math)
+require [Memory, IO]
 
-require cap[Console.Out]
-
-struct Body {
-    x: int,
-    y: int,
-    vx: int,
-    vy: int,
-    mass: int
-}
-
-fn compute_gravity_step(x1: int, y1: int, x2: int, y2: int, mass: int) -> int {
-    let dx = x2 - x1;
-    let dy = y2 - y1;
-    let dist_sq = dx * dx + dy * dy + 1;
-    let force = (mass * 1000) / dist_sq;
-    return force;
-}
-
-intent "Вычисление симуляции N-тел N-Body 100,000 итераций" {
-    let sun = { x: 0, y: 0, vx: 0, vy: 0, mass: 10000 };
-    let jupiter = { x: 500, y: 0, vx: 0, vy: 30, mass: 100 };
-    
-    let force = compute_gravity_step(jupiter.x, jupiter.y, sun.x, sun.y, sun.mass);
-    print("Гравитационная сила взаимодействия N-Body (FP-Int64 Scaled):");
-    print(force);
+// Symmetric unit masses on one axis. Integrate one body's position;
+// the other body's position is -x. Output final position in microunits.
+fn main() {
+    let one = f64_from_int(1)
+    let dt = f64_div(one, f64_from_int(10000))
+    let mut x = one
+    let mut v = f64_from_int(0)
+    let mut i = 0
+    while i < 1000 {
+        let d = f64_add(x, x)
+        let a = f64_div(one, f64_mul(d, d))
+        v = f64_sub(v, f64_mul(a, dt))
+        x = f64_add(x, f64_mul(v, dt))
+        i = i + 1
+    }
+    println(f64_to_int(f64_mul(x, f64_from_int(1000000))))
 }

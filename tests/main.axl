@@ -1,0 +1,11 @@
+require [Memory, IO]
+
+// Project-level smoke checks. Full toolchain verification runs via make verify.
+fn main() {
+    let m = arena_mark()
+    let a = [20, 22]
+    if a[0] + a[1] != 42 { return 1 }
+    arena_reset(m)
+    if arena_used() != m { return 2 }
+    return 0
+}

@@ -14,6 +14,10 @@ fn main() {
         let flag = arg(2)
         if len(flag) == 2 && char_at(flag, 0) == 45 && char_at(flag, 1) == 83 {
             let out_s = arg(3)
+            if !stage1_supported(src) {
+                println("Stage1 supports only literal output in one straight-line entry")
+                return 2
+            }
             let asm_code = stage1_compile_to_asm(src)
             write_file(out_s, asm_code)
             print("Stage1 Compiled [")

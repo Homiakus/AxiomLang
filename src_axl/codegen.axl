@@ -113,3 +113,53 @@ fn stage1_compile_to_asm(src: str) -> str {
     text_sec = text_sec + "    movq $60, %rax" + nl + "    xorq %rdi, %rdi" + nl + "    syscall" + nl
     return text_sec + rodata_sec
 }
+
+// Stage 1 accepts a single straight-line entry and literal output only.
+// Reject other programs before opening the requested output path.
+fn stage1_supported(src: str) -> int {
+    let n = len(src)
+    let mut i = 0
+    let mut state = 0
+    let mut outputs = 0
+    while i < n {
+        let c = char_at(src, i)
+        if is_space_ch(c) || c == 59 {
+            i = i + 1
+        } else if stage1_match_kw_at(src, i, "//") {
+            while i < n && char_at(src, i) != 10 { i = i + 1 }
+        } else if state == 0 && stage1_match_kw_at(src, i, "require cap[Console.Out]") {
+            i = i + 24
+        } else if state == 0 && stage1_match_kw_at(src, i, "require [Memory, IO]") {
+            i = i + 20
+        } else if state == 0 && stage1_match_kw_at(src, i, "fn main()") {
+            i = i + 9
+            state = 1
+        } else if state == 0 && stage1_match_kw_at(src, i, "intent ") && char_at(src, i + 7) == 34 {
+            i = stage1_find_substr_end(src, i + 8) + 1
+            state = 1
+        } else if state == 1 && c == 123 {
+            i = i + 1
+            state = 2
+        } else if state == 2 && c == 125 {
+            i = i + 1
+            state = 3
+        } else if state == 2 {
+            if stage1_match_kw_at(src, i, "println(") {
+                i = i + 8
+            } else if stage1_match_kw_at(src, i, "print(") {
+                i = i + 6
+            } else { return 0 }
+            if i >= n || char_at(src, i) != 34 { return 0 }
+            i = i + 1
+            while i < n && char_at(src, i) != 34 {
+                if char_at(src, i) == 92 || char_at(src, i) < 32 { return 0 }
+                i = i + 1
+            }
+            i = i + 1
+            if i >= n || char_at(src, i) != 41 { return 0 }
+            i = i + 1
+            outputs = outputs + 1
+        } else { return 0 }
+    }
+    return state == 3 && outputs > 0 && len(stage1_find_char(src, 10)) == 1
+}

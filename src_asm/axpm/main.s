@@ -13,7 +13,7 @@ axpm_usage:
     .ascii "   axpm init [project_name]   - Создать новый проект с манифестом axiom.pkg\n"
     .ascii "   axpm build                 - Собрать проект чистым ASM компилятором\n"
     .ascii "   axpm run                   - Собрать и мгновенно запустить бинарник\n"
-    .ascii "   axpm test                  - Прогнать верификацию пакета и инвариантов\n"
+    .ascii "   axpm test                  - Запустить tests/main.axl\n"
 axpm_usage_len = . - axpm_usage
 
 str_cmd_init:  .asciz "init"
@@ -25,17 +25,20 @@ pkg_manifest_name: .asciz "axiom.pkg"
 
 default_manifest_template:
     .ascii "[package]\n"
-    .ascii "name = \"my_axiom_project\"\n"
+    .ascii "name = \""
+manifest_prefix_len = . - default_manifest_template
+default_name: .ascii "my_axiom_project"
+manifest_suffix: .ascii "\"\n"
     .ascii "version = \"1.0.0\"\n"
     .ascii "entry = \"src/main.axl\"\n"
     .ascii "memory_model = \"mca\" # Mandate Capability Arena\n"
     .ascii "\n[dependencies]\n"
     .ascii "# Pure standalone dependencies\n"
-default_manifest_len = . - default_manifest_template
+suffix_len = . - manifest_suffix
 
 default_src_dir:  .asciz "src"
 default_main_axl: .asciz "src/main.axl"
-fallback_test_axl: .asciz "tests/pure_asm/01_hello_world.axl"
+test_entry: .asciz "tests/main.axl"
 
 default_main_code:
     .ascii "require [Memory, IO]\n\n"
@@ -55,14 +58,15 @@ msg_build_start:
 msg_build_start_len = . - msg_build_start
 
 msg_test_pass:
-    .ascii " [✓] AXPM Test: Все математические инварианты и границы MCA соблюдены (PASS).\n"
+    .ascii " [✓] AXPM Test: tests/main.axl завершился с кодом 0.\n"
 msg_test_pass_len = . - msg_test_pass
 
 msg_test_fail:
     .ascii " [!] AXPM Test: Проверка завершилась с ошибкой (FAIL).\n"
 msg_test_fail_len = . - msg_test_fail
 
-compiler_bin_path: .asciz "bin/axlc_asm"
+exe_link: .asciz "/proc/self/exe"
+compiler_name: .asciz "axlc_asm"
 run_flag_str:      .asciz "-run"
 
 compiler_argv_build:
@@ -71,13 +75,14 @@ compiler_argv_build:
 compiler_argv_run:
     .quad compiler_bin_path, default_main_axl, run_flag_str, 0
 
-compiler_argv_fallback_test:
-    .quad compiler_bin_path, fallback_test_axl, run_flag_str, 0
+compiler_argv_test:
+    .quad compiler_bin_path, test_entry, run_flag_str, 0
 
 .section .bss
 cmd_argc:     .quad 0
 cmd_argv:     .quad 0
 wait_status:  .long 0
+compiler_bin_path: .skip 4112
 manifest_buf: .skip 4096
 entry_path:   .skip 256
 
@@ -90,6 +95,23 @@ _start:
     leaq 8(%rsp), %r13       # argv
     movq %r13, cmd_argv(%rip)
 
+    # Resolve the compiler next to this executable, independent of caller cwd.
+    movq $89, %rax
+    leaq exe_link(%rip), %rdi
+    leaq compiler_bin_path(%rip), %rsi
+    movq $4096, %rdx
+    syscall
+    cmpq $4096, %rax
+    jae init_error
+.L_basename:
+    decq %rax
+    js init_error
+    cmpb $47, (%rsi,%rax)
+    jne .L_basename
+    leaq 1(%rsi,%rax), %rdi
+    leaq compiler_name(%rip), %rsi
+    movq $9, %rcx
+    rep movsb
     # Print Header Banner
     movq $SYS_WRITE, %rax
     movq $STDOUT_FILENO, %rdi
@@ -137,9 +159,39 @@ show_usage_and_exit:
 # Subcommand: init
 # ------------------------------------------------------------------------------
 handle_init:
+    leaq default_name(%rip), %r15
+    movq $16, %rbx
+    cmpq $3, cmd_argc(%rip)
+    jl .L_init_open
+    movq cmd_argv(%rip), %rax
+    movq 16(%rax), %r15
+    xorq %rbx, %rbx
+.L_name:
+    movzbl (%r15,%rbx), %eax
+    testb %al, %al
+    jz .L_init_open
+    cmpq $128, %rbx
+    jae init_error
+    incq %rbx
+    cmpb $45, %al
+    je .L_name
+    cmpb $95, %al
+    je .L_name
+    subb $48, %al
+    cmpb $9, %al
+    jbe .L_name
+    addb $48, %al
+    orb $32, %al
+    subb $97, %al
+    cmpb $25, %al
+    jbe .L_name
+    jmp init_error
+.L_init_open:
+    testq %rbx, %rbx
+    jz init_error
     movq $SYS_OPEN, %rax
     leaq pkg_manifest_name(%rip), %rdi
-    movq $(O_WRONLY | O_CREAT | O_TRUNC), %rsi
+    movq $(O_WRONLY | O_CREAT | O_EXCL), %rsi
     movq $0644, %rdx
     syscall
     cmpq $0, %rax
@@ -149,8 +201,22 @@ handle_init:
     movq $SYS_WRITE, %rax
     movq %r14, %rdi
     leaq default_manifest_template(%rip), %rsi
-    movq $default_manifest_len, %rdx
+    movq $manifest_prefix_len, %rdx
     syscall
+    cmpq %rdx, %rax
+    jne .L_rollback
+    movq $SYS_WRITE, %rax
+    movq %r15, %rsi
+    movq %rbx, %rdx
+    syscall
+    cmpq %rdx, %rax
+    jne .L_rollback
+    movq $SYS_WRITE, %rax
+    leaq manifest_suffix(%rip), %rsi
+    movq $suffix_len, %rdx
+    syscall
+    cmpq %rdx, %rax
+    jne .L_rollback
 
     movq $SYS_CLOSE, %rax
     movq %r14, %rdi
@@ -163,11 +229,11 @@ handle_init:
 
     movq $SYS_OPEN, %rax
     leaq default_main_axl(%rip), %rdi
-    movq $(O_WRONLY | O_CREAT | O_TRUNC), %rsi
+    movq $(O_WRONLY | O_CREAT | O_EXCL), %rsi
     movq $0644, %rdx
     syscall
     cmpq $0, %rax
-    jl init_error
+    jl .L_rollback
     movq %rax, %r14
 
     movq $SYS_WRITE, %rax
@@ -175,6 +241,13 @@ handle_init:
     leaq default_main_code(%rip), %rsi
     movq $default_main_code_len, %rdx
     syscall
+    cmpq %rdx, %rax
+    je .L_src_ok
+    movq $87, %rax
+    leaq default_main_axl(%rip), %rdi
+    syscall
+    jmp .L_rollback
+.L_src_ok:
 
     movq $SYS_CLOSE, %rax
     movq %r14, %rdi
@@ -190,6 +263,10 @@ handle_init:
     xorq %rdi, %rdi
     syscall
 
+.L_rollback:
+    movq $87, %rax
+    leaq pkg_manifest_name(%rip), %rdi
+    syscall
 init_error:
     movq $SYS_EXIT, %rax
     movq $2, %rdi
@@ -267,25 +344,9 @@ wait_child_status:
     ret
 
 # ------------------------------------------------------------------------------
-# Subcommand: test (runs src/main.axl if present, else tests/pure_asm/01_hello_world.axl)
-# ------------------------------------------------------------------------------
+# Explicit project test entry only. Never execute the application as a test.
 handle_test:
-    # Check if src/main.axl exists
-    movq $SYS_OPEN, %rax
-    leaq default_main_axl(%rip), %rdi
-    movq $O_RDONLY, %rsi
-    xorq %rdx, %rdx
-    syscall
-    testq %rax, %rax
-    js .L_try_fallback_test
-    movq %rax, %rdi
-    movq $SYS_CLOSE, %rax
-    syscall
-    leaq compiler_argv_run(%rip), %r12
-    jmp .L_exec_test
-
-.L_try_fallback_test:
-    leaq compiler_argv_fallback_test(%rip), %r12
+    leaq compiler_argv_test(%rip), %r12
 
 .L_exec_test:
     movq $57, %rax            # sys_fork

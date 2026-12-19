@@ -95,6 +95,8 @@ chk_fn_cnt:     .quad 0
 chk_var_ptrs:   .skip 4096 * 8
 chk_var_lens:   .skip 4096 * 8
 chk_var_types:  .skip 4096 * 8
+chk_mut: .skip 4096
+chk_return: .quad 0
 chk_var_cnt:    .quad 0
 
 .section .text
@@ -151,7 +153,7 @@ checker_collect_top:
     movq AST_OFF_TYPE(%r12), %rax
     cmpq $AST_REQUIRE, %rax
     jne .L_cct_fn
-    cmpq $0, AST_OFF_VAL(%r12)
+    testq $1, AST_OFF_RIGHT_PTR(%r12)
     jne .L_cct_mem
     movq $1, chk_deny_io(%rip)
 .L_cct_mem:
@@ -174,11 +176,15 @@ checker_collect_top:
     movq AST_OFF_NAME_LEN(%r12), %rax
     leaq chk_fn_lens(%rip), %rdx
     movq %rax, (%rdx, %rcx, 8)
-    # Infer return type from first AST_RETURN in body
+    movq AST_OFF_VAL(%r12), %rax
+    testq %rax, %rax
+    jnz .L_ret_known
+    # Infer only for unannotated functions
     pushq %rcx
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call chk_infer_fn_body_ret
     popq %rcx
+.L_ret_known:
     leaq chk_fn_ret_types(%rip), %rdx
     movq %rax, (%rdx, %rcx, 8)
     # Count parameters in AST_OFF_RIGHT_PTR(%r12)
@@ -252,6 +258,12 @@ checker_check_node:
     je .L_cn_actor_skip
     cmpq $AST_CAP, %rax
     je .L_cn_actor_skip
+    cmpq $AST_BLOCK, %rax
+    je .L_cn_scope
+    cmpq $AST_WHILE, %rax
+    je .L_cn_scope
+    cmpq $AST_RETURN, %rax
+    je .L_cn_return
     cmpq $AST_LET, %rax
     je .L_cn_let
     cmpq $AST_FOR, %rax
@@ -272,6 +284,9 @@ checker_check_node:
     je .L_cn_bin
     jmp .L_cn_children
 
+.L_cn_actor_skip_if_ok:
+    testq %rax, %rax
+    jnz .L_cn_err
 .L_cn_actor_skip:
     xorq %rax, %rax
     popq %r13
@@ -284,7 +299,41 @@ checker_check_node:
     jne .L_cn_err_mem
     jmp .L_cn_children
 
+.L_cn_scope:
+    movq chk_var_cnt(%rip), %r13
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call checker_walk_list
+    movq %r13, chk_var_cnt(%rip)
+    testq %rax, %rax
+    jnz .L_cn_err
+    movq AST_OFF_RIGHT_PTR(%r12), %rdi
+    call checker_walk_list
+    movq %r13, chk_var_cnt(%rip)
+    jmp .L_cn_actor_skip_if_ok
+
+.L_cn_return:
+    cmpq $0, chk_return(%rip)
+    je .L_cn_children
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    testq %rdi, %rdi
+    jz .L_cn_err_type
+    call checker_infer_type
+    cmpq chk_return(%rip), %rax
+    jne .L_cn_err_type
+    jmp .L_cn_children
+
 .L_cn_fn:
+    movq AST_OFF_VAL(%r12), %rax
+    cmpq $255, %rax
+    je .L_cn_err_type
+    movq %rax, chk_return(%rip)
+    testq %rax, %rax
+    jz .L_fn_enter
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call chk_returns
+    testq %rax, %rax
+    jz .L_cn_err_type
+.L_fn_enter:
     movq chk_var_cnt(%rip), %r13
     movq $0, chk_var_cnt(%rip)
 
@@ -292,6 +341,8 @@ checker_check_node:
 .L_fn_p_loop:
     testq %rdi, %rdi
     jz .L_fn_body
+    cmpq $255, AST_OFF_VAL(%rdi)
+    je .L_cn_err_type
     pushq %rdi
     movq AST_OFF_NAME_PTR(%rdi), %rax
     movq AST_OFF_NAME_LEN(%rdi), %rsi
@@ -305,6 +356,7 @@ checker_check_node:
 .L_fn_body:
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_walk_list
+    movq $0, chk_return(%rip)
     movq %r13, chk_var_cnt(%rip)
     popq %r13
     popq %r12
@@ -312,6 +364,11 @@ checker_check_node:
     ret
 
 .L_cn_let:
+    movq AST_OFF_NAME_PTR(%r12), %rdi
+    movq AST_OFF_NAME_LEN(%r12), %rsi
+    call chk_has_var
+    testq %rax, %rax
+    jnz .L_cn_err_type
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_walk_list
     testq %rax, %rax
@@ -319,10 +376,21 @@ checker_check_node:
 
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
+    movzbq AST_OFF_VAL(%r12), %rcx
+    testq %rcx, %rcx
+    jz .L_bind
+    cmpq %rcx, %rax
+    jne .L_cn_err_type
+.L_bind:
     movq %rax, %rdx
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call chk_add_var
+    testq $256, AST_OFF_VAL(%r12)
+    jz .L_bound
+    movq chk_var_cnt(%rip), %rcx
+    movb $1, chk_mut-1(%rcx)
+.L_bound:
     xorq %rax, %rax
     popq %r13
     popq %r12
@@ -330,6 +398,11 @@ checker_check_node:
     ret
 
 .L_cn_for:
+    movq AST_OFF_NAME_PTR(%r12), %rdi
+    movq AST_OFF_NAME_LEN(%r12), %rsi
+    call chk_has_var
+    testq %rax, %rax
+    jnz .L_cn_err_type
     movq chk_var_cnt(%rip), %r13
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_walk_list
@@ -359,6 +432,22 @@ checker_check_node:
     call chk_has_var
     testq %rax, %rax
     jz .L_cn_err_var
+    movq AST_OFF_NAME_PTR(%r12), %rdi
+    movq AST_OFF_NAME_LEN(%r12), %rsi
+    call chk_get_var_type
+    cmpb $0, chk_mut(%r8)
+    je .L_cn_err_type
+    cmpq $0, AST_OFF_RIGHT_PTR(%r12)
+    jne .L_cn_children
+    movq %rax, %r13
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call checker_infer_type
+    testq %rax, %rax
+    jz .L_cn_children
+    testq %r13, %r13
+    jz .L_cn_children
+    cmpq %rax, %r13
+    jne .L_cn_err_type
     jmp .L_cn_children
 
 .L_cn_ident:
@@ -711,10 +800,12 @@ checker_check_node:
     movq AST_OFF_RIGHT_PTR(%r12), %rcx
     testq %rcx, %rcx
     jz .L_cn_err_syntax
-    cmpq $AST_INT, AST_OFF_TYPE(%rcx)
-    jne .L_cn_children
-    cmpq $0, AST_OFF_VAL(%rcx)
-    je .L_cn_err_div0
+    movq %rcx, %rdi
+    call constant_integer
+    testq %rdx, %rdx
+    jz .L_cn_children
+    testq %rax, %rax
+    jz .L_cn_err_div0
 
 .L_cn_children:
     movq AST_OFF_CHILD_PTR(%r12), %rdi
@@ -1015,6 +1106,7 @@ chk_add_var:
     movq %rsi, (%rax, %rcx, 8)
     leaq chk_var_types(%rip), %rax
     movq %rdx, (%rax, %rcx, 8)
+    movb $0, chk_mut(%rcx)
     incq chk_var_cnt(%rip)
 .L_cav_done:
     ret
@@ -1042,6 +1134,7 @@ chk_get_var_type:
     decq %r14
     jmp .L_cgvt_loop
 .L_cgvt_hit:
+    movq %r14, %r8
     leaq chk_var_types(%rip), %rax
     movq (%rax, %r14, 8), %rax
     popq %r14
@@ -1138,4 +1231,82 @@ checker_validate_bounds:
 
 bounds_violation:
     movq $1, %rax
+    ret
+
+# Conservative total return check for the structured subset. A loop may run zero times.
+.section .text
+chk_returns:
+    testq %rdi, %rdi
+    jz .L_missing_return
+    cmpq $AST_RETURN, AST_OFF_TYPE(%rdi)
+    je .L_has_return
+    cmpq $AST_IF, AST_OFF_TYPE(%rdi)
+    jne .L_next_return
+    pushq %rdi
+    movq AST_OFF_RIGHT_PTR(%rdi), %rdi
+    movq AST_OFF_CHILD_PTR(%rdi), %rdi
+    call chk_returns
+    popq %rdi
+    testq %rax, %rax
+    jz .L_next_return
+    pushq %rdi
+    movq AST_OFF_RIGHT_PTR(%rdi), %rdi
+    movq AST_OFF_RIGHT_PTR(%rdi), %rdi
+    call chk_returns
+    popq %rdi
+    testq %rax, %rax
+    jnz .L_has_return
+.L_next_return:
+    movq AST_OFF_NEXT_PTR(%rdi), %rdi
+    jmp chk_returns
+.L_missing_return:
+    xorq %rax, %rax
+    ret
+.L_has_return:
+    movq $1, %rax
+    ret
+
+# Non-mutating constant evaluator for divisor proofs. %rdx = known, %rax = value.
+constant_integer:
+    testq %rdi, %rdi
+    jz .L_unknown
+    cmpq $AST_INT, AST_OFF_TYPE(%rdi)
+    je .L_literal
+    cmpq $AST_EXPR_BIN, AST_OFF_TYPE(%rdi)
+    jne .L_unknown
+    pushq %rdi
+    movq AST_OFF_CHILD_PTR(%rdi), %rdi
+    call constant_integer
+    popq %rdi
+    testq %rdx, %rdx
+    jz .L_unknown
+    pushq AST_OFF_VAL(%rdi)
+    pushq %rax
+    movq AST_OFF_RIGHT_PTR(%rdi), %rdi
+    call constant_integer
+    popq %rcx
+    popq %r8
+    testq %rdx, %rdx
+    jz .L_unknown
+    cmpq $TOK_PLUS, %r8
+    je .L_add_const
+    cmpq $TOK_MINUS, %r8
+    je .L_sub_const
+    cmpq $TOK_ASTERISK, %r8
+    jne .L_unknown
+    imulq %rcx, %rax
+    ret
+.L_add_const:
+    addq %rcx, %rax
+    ret
+.L_sub_const:
+    subq %rax, %rcx
+    movq %rcx, %rax
+    ret
+.L_literal:
+    movq AST_OFF_VAL(%rdi), %rax
+    movq $1, %rdx
+    ret
+.L_unknown:
+    xorq %rdx, %rdx
     ret

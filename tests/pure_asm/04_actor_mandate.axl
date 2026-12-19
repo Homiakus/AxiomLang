@@ -1,15 +1,7 @@
-require [Actor, Memory]
-
-intent "Test 04: Pure Actor Concurrency Tokens"
-cap memory [Scope: Arena, Max: 128KB]
-
-actor Worker {
-    receive(msg) {
-        println("[ACTOR] Received message in isolated mailbox")
-    }
-}
-
+require [Actor, Memory, IO]
+// Only verify scheduling of a spawned fiber. Actor isolation is experimental.
+fn worker() { println(42) }
 fn main() {
-    println("[TEST 04] Actor Mandate Spawning: Active")
-    println("[TEST 04] Actor Isolation: PASS")
+    spawn worker()
+    fiber_run_all()
 }

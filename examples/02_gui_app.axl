@@ -1,6 +1,6 @@
 // 02_gui_app.axl — Построение пространственного интерфейса GlassDark 120 FPS
 
-require cap[GUI.Render]
+require cap[GUI.Render, IO]
 require cap[Console.Out]
 
 intent "Инициализация графического окна и компонентов" {
