@@ -621,41 +621,14 @@ codegen_fn:
 # ==============================================================================
 # codegen_stmt_list / codegen_stmt
 # ==============================================================================
-# Reclaim blocks made exclusively of int_to_str(scalar) locals.
-# Refuse unknown calls, writes, control transfers and escaping values.
+.include "src_asm/checker/regions.inc"
+
 codegen_scoped_list:
-    movq %rdi, %rax
-    testq %rax, %rax
-    jz codegen_stmt_list
-.L_local_scan:
-    cmpq $AST_LET, AST_OFF_TYPE(%rax)
+    pushq %rdi
+    call region_effect
+    popq %rdi
+    cmpq $1, %rax
     jne codegen_stmt_list
-    movq AST_OFF_CHILD_PTR(%rax), %rcx
-    testq %rcx, %rcx
-    jz codegen_stmt_list
-    cmpq $AST_CALL, AST_OFF_TYPE(%rcx)
-    jne codegen_stmt_list
-    cmpq $10, AST_OFF_NAME_LEN(%rcx)
-    jne codegen_stmt_list
-    movq AST_OFF_NAME_PTR(%rcx), %rdx
-    movabsq $0x735f6f745f746e69, %r8
-    cmpq %r8, (%rdx)
-    jne codegen_stmt_list
-    cmpw $0x7274, 8(%rdx)
-    jne codegen_stmt_list
-    movq AST_OFF_CHILD_PTR(%rcx), %rcx
-    testq %rcx, %rcx
-    jz codegen_stmt_list
-    cmpq $0, AST_OFF_NEXT_PTR(%rcx)
-    jne codegen_stmt_list
-    cmpq $AST_INT, AST_OFF_TYPE(%rcx)
-    je .L_local_next
-    cmpq $AST_IDENT, AST_OFF_TYPE(%rcx)
-    jne codegen_stmt_list
-.L_local_next:
-    movq AST_OFF_NEXT_PTR(%rax), %rax
-    testq %rax, %rax
-    jnz .L_local_scan
     pushq %rdi
     leaq region_begin(%rip), %rsi
     movq $region_begin_len, %rcx
@@ -2484,7 +2457,7 @@ codegen_expr:
     jmp .L_cf_emit
 .L_cf_div:
     testq %rcx, %rcx
-    jz .L_ce_bin_dyn
+    jle .L_ce_bin_dyn
     cqo
     idivq %rcx
 .L_cf_emit:
@@ -4154,7 +4127,17 @@ lazy_label: .ascii ".L_lazy_"
 lazy_label_len = . - lazy_label
 lazy_bool: .ascii ":\n    testq %rax, %rax\n    setnz %al\n    movzbq %al, %rax\n"
 lazy_bool_len = . - lazy_bool
-insn_div:             .ascii "    testq %rcx, %rcx\n    jnz 1f\n    movq $231, %rax\n    movq $70, %rdi\n    syscall\n    ud2\n1:\n    cqo\n    idivq %rcx\n"
+insn_div:
+    .ascii "    testq %rcx, %rcx\n"
+    .ascii "    jz axiom_div_zero\n"
+    .ascii "    cmpq $-1, %rcx\n"
+    .ascii "    jne 1f\n"
+    .ascii "    movabsq $0x8000000000000000, %rdx\n"
+    .ascii "    cmpq %rdx, %rax\n"
+    .ascii "    je axiom_div_overflow\n"
+    .ascii "1:\n"
+    .ascii "    cqo\n"
+    .ascii "    idivq %rcx\n"
 insn_div_len = . - insn_div
 insn_neg:             .ascii "    negq %rax\n"
 insn_neg_len = . - insn_neg

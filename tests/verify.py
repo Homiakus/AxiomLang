@@ -53,11 +53,16 @@ def check_programs(tmp):
     ]:
         probe(program, reject=True)
     probe('fn main() { let z = 0 println(10 / z) }', status=70)
+    probe('fn main() { let x = -9223372036854775807 - 1 println(x / -1) }', status=72)
     probe('fn main() { println(10 / (3 - 3)) }', reject=True)
     probe('fn main() { let z = 0 println(z && 10 / z) println(1 || 10 / z) }', b'0\n1\n')
     probe('fn main() { let mut x: int = 1 x = 2 println(x) }', b'2\n')
     probe('fn main() { let m = arena_mark() if 1 { let s = int_to_str(7) } println(arena_used() - m) }', b'0\n')
     probe('fn worker(n: int) { return 0 }\nfn main() { let t = thread_spawn(worker, 1) arena_reset(32) thread_join(t) }', status=71)
+    probe('fn main() { let m = arena_used() if 1 { let a = [2,3] println(a[0]) } println(arena_used() - m) }', b'2\n0\n')
+    probe('fn main() { let mut a = [1] if 1 { a = [5] } let b = [7] println(a[0]) }', b'5\n')
+    probe('fn main() { let m = arena_used() for i in 0..300 { let x = [i] } println(arena_used() - m) }', b'0\n')
+    probe('fn id(s: str) -> string { return s }\nfn main() { println(id("ok")) }', b'ok\n')
     source.write_text('fn main() { if 0 { println("NO") } println("YES") }\n')
     out = tmp / "sample.s"
     run(BIN / "axlc_stage1", source, "-S", out, code=2)

@@ -1580,6 +1580,8 @@ parse_primary:
     ret
 
 .L_pp_array:
+    pushq %r14
+    pushq %r15
     call next_tok            # skip '['
     movq $AST_ARRAY, %rdi
     call parser_create_node
@@ -1621,12 +1623,16 @@ parse_primary:
     movq %r13, AST_OFF_CHILD_PTR(%r12)
     movq %r15, AST_OFF_VAL(%r12)
     movq %r12, %rax
+    popq %r15
+    popq %r14
     popq %r13
     popq %r12
     leave
     ret
 
 .L_pp_struct_lit:
+    pushq %r14
+    pushq %r15
     call next_tok            # skip '{'
     movq $AST_STRUCT_LIT, %rdi
     call parser_create_node
@@ -1679,6 +1685,8 @@ parse_primary:
     movq %r13, AST_OFF_CHILD_PTR(%r12)
     movq %r15, AST_OFF_VAL(%r12)
     movq %r12, %rax
+    popq %r15
+    popq %r14
     popq %r13
     popq %r12
     leave
