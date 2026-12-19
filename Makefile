@@ -168,3 +168,7 @@ run-examples: build-asm
 .PHONY: verify
 verify: build-stage1 build-axpm build-lsp
 	python3 tests/verify.py
+
+.PHONY: mutation-test
+mutation-test: build-stage1
+	python3 -B tests/mutations.py

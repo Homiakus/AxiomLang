@@ -67,6 +67,19 @@ def check_programs(tmp):
     out = tmp / "sample.s"
     run(BIN / "axlc_stage1", source, "-S", out, code=2)
     equal(out.exists(), False)
+    probe("fn main() { let a = 53 let b = 11 println(a-b) println(b-a) }", b"42\n-42\n")
+    probe("fn main() { let a = 53 let b = 11 println(a-(b*2)) }", b"31\n")
+    # Signed division truncates toward zero, unlike Python floor division.
+    for a, b in [(17, 5), (-17, 5), (17, -5), (-17, -5), (0, -1)]:
+        q = abs(a) // abs(b)
+        if (a < 0) != (b < 0):
+            q = -q
+        probe(f"fn main() {{ let a = {a} let b = {b} println(a/b) }}", f"{q}\n".encode())
+
+    probe('fn main() { let x = -9223372036854775807 let y = -1 println(x / y) }',
+          b'9223372036854775807\n')
+    probe('fn main() { let x = -9223372036854775807 - 1 println(x / 2) }',
+          b'-4611686018427387904\n')
 
     # Reproducible differential checks against integer reference expressions.
     rng = random.Random(2419)
