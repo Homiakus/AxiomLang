@@ -1,0 +1,156 @@
+"""AXPM local package graph. Only explicitly requested project commands use Python."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+COMPILER = Path(__file__).resolve().with_name("axlc_asm")
+NAME = re.compile(r"[A-Za-z0-9_-]+")
+IMPORT = re.compile(r'^\s*import\s+"([^"]+)"\s*;?\s*(?://.*)?$')
+
+
+def inside(root, path):
+    if not isinstance(path, str) or Path(path).is_absolute():
+        raise ValueError(f"expected relative path in {root}")
+    p = (root / path).resolve(strict=True)
+    if not p.is_relative_to(root):
+        raise ValueError(f"file outside package: {p}")
+    return p
+
+
+def expand(root, entry):
+    """Flatten imports once, relative to the package root, retaining source order."""
+    seen, active, lines = set(), set(), []
+
+    def visit(path):
+        if path in active:
+            raise ValueError(f"import cycle at {path}")
+        if path in seen:
+            return
+        active.add(path)
+        for line in path.read_text(encoding="utf8").splitlines():
+            match = IMPORT.fullmatch(line)
+            if match:
+                visit(inside(root, match[1]))
+            elif re.match(r'^\s*import\b', line):
+                raise ValueError(f"invalid import in {path}: {line}")
+            else:
+                lines.append(line)
+        active.remove(path)
+        seen.add(path)
+
+    visit(entry)
+    return "\n".join(lines) + "\n"
+
+
+def graph(root):
+    active, packages, names, sources, records = [], {}, {}, [], []
+
+    def visit(folder):
+        if folder in active:
+            raise ValueError("dependency cycle: " + " -> ".join(map(str, active + [folder])))
+        if folder in packages:
+            return packages[folder]
+        active.append(folder)
+        manifest = inside(folder, "axiom.pkg").read_bytes()
+        data = tomllib.loads(manifest.decode())
+        pkg = data['package']
+        name, version = pkg['name'], pkg['version']
+        if not NAME.fullmatch(name) or not isinstance(version, str) or not version:
+            raise ValueError(f"invalid name or version at {folder}")
+        if name in names:
+            raise ValueError(f"multiple locations for {name}")
+        names[name] = folder
+        deps = data.get('dependencies', {})
+        for alias, spec in sorted(deps.items()):
+            if isinstance(spec, str):
+                spec = {"path": spec}
+            if set(spec) - {'path', 'version'} or Path(spec['path']).is_absolute():
+                raise ValueError(f"{alias}: expected a relative local dependency")
+            child, release = visit((folder / spec['path']).resolve(strict=True))
+            if child != alias or spec.get("version", release) != release:
+                raise ValueError(f"{alias}: name/version mismatch, found {child} {release}")
+        source = expand(folder, inside(folder, pkg["entry"]))
+        if folder != root:
+            if re.search(r'(?m)^\s*fn\s+main\s*\(', source):
+                raise ValueError(f"{name}: dependency cannot define main")
+            sources.append(source)
+            records.append(dict(name=name, version=version, path=os.path.relpath(folder, root),
+                                dependencies=sorted(deps), manifest=hashlib.sha256(manifest).hexdigest(),
+                                source=hashlib.sha256(source.encode()).hexdigest()))
+        else:
+            sources.append(source)
+            records.append(dict(name=name, version=version, dependencies=sorted(deps),
+                                manifest=hashlib.sha256(manifest).hexdigest()))
+        active.pop()
+        packages[folder] = (name, version)
+        return name, version
+
+    name, _ = visit(root)
+    return name, records, sources
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="axpm")
+    parser.add_argument("command", choices=["lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("--locked", action="store_true")
+    parser.add_argument("--all", action="store_true")
+    args = parser.parse_args()
+    root = Path.cwd()
+    name, records, sources = graph(root)
+    lock = root / "axiom.lock"
+    snapshot = json.dumps(dict(format=1, packages=records), sort_keys=True, indent=2) + "\n"
+    if args.command == "lock":
+        with tempfile.TemporaryDirectory(dir=root) as d:
+            candidate = Path(d) / "lock"
+            candidate.write_text(snapshot)
+            candidate.replace(lock)
+        return 0
+    if args.command == "tree":
+        for record in records:
+            print(record["name"], record["version"], "->", *record["dependencies"])
+        return 0
+    if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
+        raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
+    units = [(name, sources[-1])]
+    if args.command == "test":
+        paths = sorted((root / 'tests').rglob('*.axl')) if args.all else [root / 'tests/main.axl']
+        if not paths:
+            raise ValueError("no tests discovered")
+        units = [(str(p.relative_to(root)), expand(root, inside(root, str(p.relative_to(root))))) for p in paths]
+    for unit, text in units:
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "unit.axl"
+            path.write_text("\n".join(sources[:-1] + [text]))
+            target = Path(d) / "program"
+            subprocess.run([COMPILER, path, "-o", target], check=True)
+            if args.command == 'build':
+                out = root / 'target'
+                out.mkdir(exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=out) as staging:
+                    result = Path(staging) / "program"
+                    result.write_bytes(target.read_bytes())
+                    result.chmod(0o755)
+                    result.replace(out / name)
+            if args.command in ('run', 'test'):
+                code = subprocess.run([target], timeout=30 if args.command == 'test' else None).returncode
+                if code:
+                    print(f"{unit}: exit {code}", file=sys.stderr)
+                    return code if code > 0 else 128 - code
+                if args.command == 'test':
+                    print(f"PASS {unit}")
+    return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as err:
+        print(f"axpm: {err}", file=sys.stderr)
+        sys.exit(2)

@@ -9,30 +9,9 @@ echo "==========================================================================
 INSTALL_DIR="/usr/local/bin"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# 1. Check dependencies
-if ! command -v go &> /dev/null; then
-    echo " [!] Go toolchain not found. Attempting to install golang..."
-    if command -v apt-get &> /dev/null; then
-        sudo apt-get update && sudo apt-get install -y golang-go
-    elif command -v dnf &> /dev/null; then
-        sudo dnf install -y golang
-    elif command -v pacman &> /dev/null; then
-        sudo pacman -S --noconfirm go
-    else
-        echo " [FATAL] Please install Go (1.20+) manually and run this script again."
-        exit 1
-    fi
-fi
-
-# 2. Build axlc compiler binary
-echo " [*] Compiling axlc binary..."
 cd "$SOURCE_DIR"
-go build -ldflags="-s -w" -o axlc cmd/axlc/main.go
-
-# 3. Install to system PATH
-echo " [*] Installing binary to $INSTALL_DIR/axlc (requires sudo)..."
-sudo cp axlc "$INSTALL_DIR/axlc"
-sudo chmod +x "$INSTALL_DIR/axlc"
+make build-asm build-axpm build-lsp
+sudo make install INSTALL_PREFIX="$INSTALL_DIR"
 
 # 4. Register MIME type & syntax file associations for .axl and .axlui
 if [ -d "/usr/share/mime/packages" ]; then

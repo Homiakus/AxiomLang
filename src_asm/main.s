@@ -41,6 +41,10 @@ msg_err_syntax:    .ascii "syntax/AST error"
 msg_err_div0:      .ascii "static division by zero"
 msg_err_var:       .ascii "undeclared variable"
 msg_err_fn:        .ascii "undefined function"
+msg_err_Syscall: .ascii "capability denied: Syscall"
+msg_err_Network: .ascii "capability denied: Network"
+msg_err_Time: .ascii "capability denied: Time"
+msg_err_Thread: .ascii "capability denied: Thread"
 msg_err_cap:       .ascii "capability denied: IO"
 msg_err_type:      .ascii "type mismatch"
 msg_err_mem:       .ascii "capability denied: Memory"
@@ -392,6 +396,30 @@ fail_compile:
     je .L_fc_type
     cmpq $7, %rax
     je .L_fc_mem
+    cmpq $8, %rax
+    jne 1f
+    leaq msg_err_Syscall(%rip), %rsi
+    movq $26, %rdx
+    jmp .L_fc_reason
+1:
+    cmpq $9, %rax
+    jne 1f
+    leaq msg_err_Network(%rip), %rsi
+    movq $26, %rdx
+    jmp .L_fc_reason
+1:
+    cmpq $10, %rax
+    jne 1f
+    leaq msg_err_Time(%rip), %rsi
+    movq $23, %rdx
+    jmp .L_fc_reason
+1:
+    cmpq $11, %rax
+    jne 1f
+    leaq msg_err_Thread(%rip), %rsi
+    movq $25, %rdx
+    jmp .L_fc_reason
+1:
     leaq msg_err_syntax(%rip), %rsi
     movq $16, %rdx
     jmp .L_fc_reason

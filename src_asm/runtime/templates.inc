@@ -1,0 +1,8 @@
+.include "src_asm/runtime/output.inc"
+.include "src_asm/runtime/arena.inc"
+.include "src_asm/runtime/strings_io.inc"
+.include "src_asm/runtime/fibers.inc"
+.include "src_asm/runtime/threads.inc"
+.include "src_asm/runtime/collections.inc"
+.include "src_asm/runtime/network_time.inc"
+.include "src_asm/runtime/numeric_data.inc"

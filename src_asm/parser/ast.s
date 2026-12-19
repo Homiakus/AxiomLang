@@ -3,6 +3,10 @@
 .include "src_asm/include/ast_defs.inc"
 
 .section .rodata
+cap_Syscall: .ascii "Syscall"
+cap_Network: .ascii "Network"
+cap_Time: .ascii "Time"
+cap_Thread: .ascii "Thread"
 cap_str_io:      .ascii "IO"
 cap_str_console: .ascii "Console"
 cap_str_memory:  .ascii "Memory"
@@ -353,8 +357,55 @@ parser_parse_decl:
     movq $6, %rcx
     call p_slice_eq
     testq %rax, %rax
-    jz .L_dr_adv
+    jz .L_dr_extended
     orq $2, %r12
+    jmp .L_dr_adv
+.L_dr_extended:
+    movq p_src_ptr(%rip), %rdi
+    addq cur_tok_start(%rip), %rdi
+    movq cur_tok_len(%rip), %rsi
+    leaq cap_Syscall(%rip), %rdx
+    movq $7, %rcx
+    call p_slice_eq
+    testq %rax, %rax
+    jz 1f
+    orq $4, %r12
+    jmp .L_dr_adv
+1:
+    movq p_src_ptr(%rip), %rdi
+    addq cur_tok_start(%rip), %rdi
+    movq cur_tok_len(%rip), %rsi
+    leaq cap_Network(%rip), %rdx
+    movq $7, %rcx
+    call p_slice_eq
+    testq %rax, %rax
+    jz 1f
+    orq $8, %r12
+    jmp .L_dr_adv
+1:
+    movq p_src_ptr(%rip), %rdi
+    addq cur_tok_start(%rip), %rdi
+    movq cur_tok_len(%rip), %rsi
+    leaq cap_Time(%rip), %rdx
+    movq $4, %rcx
+    call p_slice_eq
+    testq %rax, %rax
+    jz 1f
+    orq $16, %r12
+    jmp .L_dr_adv
+1:
+    movq p_src_ptr(%rip), %rdi
+    addq cur_tok_start(%rip), %rdi
+    movq cur_tok_len(%rip), %rsi
+    leaq cap_Thread(%rip), %rdx
+    movq $6, %rcx
+    call p_slice_eq
+    testq %rax, %rax
+    jz 1f
+    orq $32, %r12
+    jmp .L_dr_adv
+1:
+
 .L_dr_adv:
     call next_tok
     jmp .L_dr_loop

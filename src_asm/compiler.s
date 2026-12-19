@@ -35,14 +35,7 @@ code_exit_zero:
 code_exit_zero_len = . - code_exit_zero
 
 code_runtime:
-.include "src_asm/runtime/output.inc"
-.include "src_asm/runtime/arena.inc"
-.include "src_asm/runtime/strings_io.inc"
-.include "src_asm/runtime/fibers.inc"
-.include "src_asm/runtime/threads.inc"
-.include "src_asm/runtime/collections.inc"
-.include "src_asm/runtime/network_time.inc"
-.include "src_asm/runtime/numeric_data.inc"
+.include "src_asm/runtime/templates.inc"
 code_runtime_len = . - code_runtime
 
 str_section_header:
@@ -519,7 +512,13 @@ codegen_fn:
     movq AST_OFF_NAME_LEN(%r13), %rsi
     call var_get_or_alloc
     movq %rax, %rdi
+    pushq %rax
     call var_alloc_reg_if_avail
+    popq %rdi
+    cmpq $2, AST_OFF_VAL(%r13)
+    jne .L_cf_param_done
+    call var_mark_str
+.L_cf_param_done:
     incq %r14
     movq AST_OFF_NEXT_PTR(%r13), %r13
     jmp .L_cf_prescan_params

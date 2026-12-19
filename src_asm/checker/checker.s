@@ -56,18 +56,6 @@ chk_kw_f64sqrt: .ascii "f64_sqrt"
 chk_kw_f64lt:   .ascii "f64_lt"
 chk_kw_f64ts:   .ascii "f64_to_str"
 chk_kw_syscall: .ascii "sys_call"
-.align 8
-chk_beta_table:
-    .quad chk_kw_int2str, 10, chk_kw_fdread, 7, chk_kw_rerrmsg, 11
-    .quad chk_kw_amark, 10, chk_kw_areset, 11, chk_kw_aused, 10
-    .quad chk_kw_mcreate, 10, chk_kw_mset, 7, chk_kw_mget, 7, chk_kw_mhas, 7
-    .quad chk_kw_rok, 6, chk_kw_rerr, 7, chk_kw_risok, 9, chk_kw_runwrap, 10
-    .quad chk_kw_tcplis, 10, chk_kw_tcpacc, 10, chk_kw_tcpconn, 17
-    .quad chk_kw_fdwrite, 8, chk_kw_fdclose, 8, chk_kw_sleepms, 8, chk_kw_timens, 7
-    .quad chk_kw_f64fi, 12, chk_kw_f64ti, 10, chk_kw_f64add, 7, chk_kw_f64sub, 7
-    .quad chk_kw_f64mul, 7, chk_kw_f64div, 7, chk_kw_f64sqrt, 8, chk_kw_f64lt, 6
-    .quad chk_kw_f64ts, 10, chk_kw_syscall, 8
-    .quad 0, 0
 chk_kw_tspawn:  .ascii "thread_spawn"
 chk_kw_tjoin:   .ascii "thread_join"
 chk_kw_ccreate: .ascii "chan_create"
@@ -77,7 +65,68 @@ chk_kw_acreate: .ascii "atomic_create"
 chk_kw_aadd:    .ascii "atomic_add"
 chk_kw_aload:   .ascii "atomic_load"
 
+# Builtin name, byte length, argument count, required effect mask.
+# Bits: IO 1, Memory 2, Syscall 4, Network 8, Time 16, Thread 32.
+.align 8
+builtin_contracts:
+    .quad chk_kw_println, 7, 1, 1
+    .quad chk_kw_print, 5, 1, 1
+    .quad chk_kw_len, 3, 1, 0
+    .quad chk_kw_exit, 4, 1, 0
+    .quad chk_kw_argc, 10, 0, 0
+    .quad chk_kw_arg, 3, 1, 0
+    .quad chk_kw_readf, 9, 1, 3
+    .quad chk_kw_writef, 10, 2, 1
+    .quad chk_kw_charat, 7, 2, 0
+    .quad chk_kw_substr, 6, 3, 2
+    .quad chk_kw_toint, 6, 1, 0
+    .quad chk_kw_spawn, 13, 1, 2
+    .quad chk_kw_fyield, 11, 0, 2
+    .quad chk_kw_frun, 13, 0, 2
+    .quad chk_kw_frunpar, 18, 1, 34
+    .quad chk_kw_int2str, 10, 1, 2
+    .quad chk_kw_fdread, 7, 2, 3
+    .quad chk_kw_rerrmsg, 11, 1, 2
+    .quad chk_kw_amark, 10, 0, 2
+    .quad chk_kw_areset, 11, 1, 2
+    .quad chk_kw_aused, 10, 0, 2
+    .quad chk_kw_mcreate, 10, 1, 2
+    .quad chk_kw_mset, 7, 3, 2
+    .quad chk_kw_mget, 7, 2, 2
+    .quad chk_kw_mhas, 7, 2, 2
+    .quad chk_kw_rok, 6, 1, 2
+    .quad chk_kw_rerr, 7, 1, 2
+    .quad chk_kw_risok, 9, 1, 2
+    .quad chk_kw_runwrap, 10, 1, 2
+    .quad chk_kw_tcplis, 10, 1, 8
+    .quad chk_kw_tcpacc, 10, 1, 8
+    .quad chk_kw_tcpconn, 17, 1, 8
+    .quad chk_kw_fdwrite, 8, 2, 1
+    .quad chk_kw_fdclose, 8, 1, 1
+    .quad chk_kw_sleepms, 8, 1, 16
+    .quad chk_kw_timens, 7, 0, 16
+    .quad chk_kw_f64fi, 12, 1, 0
+    .quad chk_kw_f64ti, 10, 1, 0
+    .quad chk_kw_f64add, 7, 2, 0
+    .quad chk_kw_f64sub, 7, 2, 0
+    .quad chk_kw_f64mul, 7, 2, 0
+    .quad chk_kw_f64div, 7, 2, 0
+    .quad chk_kw_f64sqrt, 8, 1, 0
+    .quad chk_kw_f64lt, 6, 2, 0
+    .quad chk_kw_f64ts, 10, 1, 2
+    .quad chk_kw_syscall, 8, 4, 4
+    .quad chk_kw_tspawn, 12, 2, 32
+    .quad chk_kw_tjoin, 11, 1, 32
+    .quad chk_kw_ccreate, 11, 1, 34
+    .quad chk_kw_csend, 9, 2, 34
+    .quad chk_kw_crecv, 9, 1, 34
+    .quad chk_kw_acreate, 13, 1, 34
+    .quad chk_kw_aadd, 10, 2, 34
+    .quad chk_kw_aload, 11, 1, 34
+    .quad 0, 0, 0, 0
+
 .section .bss
+chk_effects: .quad 0
 .align 8
 .global chk_err_code, chk_err_line
 chk_err_code:   .quad 0
@@ -121,6 +170,7 @@ checker_verify_program:
     movq %rdi, %r12
     movq $0, chk_err_code(%rip)
     movq $0, chk_err_line(%rip)
+    movq $-1, chk_effects(%rip)
     movq $0, chk_deny_io(%rip)
     movq $0, chk_deny_mem(%rip)
     movq $0, chk_fn_cnt(%rip)
@@ -153,6 +203,8 @@ checker_collect_top:
     movq AST_OFF_TYPE(%r12), %rax
     cmpq $AST_REQUIRE, %rax
     jne .L_cct_fn
+    movq AST_OFF_RIGHT_PTR(%r12), %rax
+    andq %rax, chk_effects(%rip)
     testq $1, AST_OFF_RIGHT_PTR(%r12)
     jne .L_cct_mem
     movq $1, chk_deny_io(%rip)
@@ -341,6 +393,8 @@ checker_check_node:
 .L_fn_p_loop:
     testq %rdi, %rdi
     jz .L_fn_body
+    cmpq $6, chk_var_cnt(%rip)
+    jae .L_cn_err_type
     cmpq $255, AST_OFF_VAL(%rdi)
     je .L_cn_err_type
     pushq %rdi
@@ -463,222 +517,8 @@ checker_check_node:
     ret
 
 .L_cn_call:
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_println(%rip), %rdx
-    movq $7, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_io_call
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_print(%rip), %rdx
-    movq $5, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_io_call
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_len(%rip), %rdx
-    movq $3, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_exit(%rip), %rdx
-    movq $4, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_argc(%rip), %rdx
-    movq $10, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_arg(%rip), %rdx
-    movq $3, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_readf(%rip), %rdx
-    movq $9, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_io_call
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_writef(%rip), %rdx
-    movq $10, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_io_call
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_charat(%rip), %rdx
-    movq $7, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_substr(%rip), %rdx
-    movq $6, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_toint(%rip), %rdx
-    movq $6, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_fyield(%rip), %rdx
-    movq $11, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_frun(%rip), %rdx
-    movq $13, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_spawn(%rip), %rdx
-    movq $13, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jz .L_cn_user_call
-    movq AST_OFF_CHILD_PTR(%r12), %rcx
-    testq %rcx, %rcx
-    jz .L_cn_err_fn
-    movq AST_OFF_NAME_PTR(%rcx), %rdi
-    movq AST_OFF_NAME_LEN(%rcx), %rsi
-    call chk_has_fn
-    testq %rax, %rax
-    jz .L_cn_err_fn
-    movq AST_OFF_RIGHT_PTR(%r12), %rdi
-    testq %rdi, %rdi
-    jz .L_cn_actor_skip
-    call checker_check_node
-    jmp .L_cn_actor_skip
-
-.L_cn_user_call:
-    # Check concurrency/thread/channel/atomic builtins
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_tspawn(%rip), %rdx
-    movq $12, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jz .L_cn_chk_conc_others
-    movq AST_OFF_CHILD_PTR(%r12), %rcx
-    testq %rcx, %rcx
-    jz .L_cn_err_fn
-    movq AST_OFF_NAME_PTR(%rcx), %rdi
-    movq AST_OFF_NAME_LEN(%rcx), %rsi
-    call chk_has_fn
-    testq %rax, %rax
-    jz .L_cn_err_fn
-    movq AST_OFF_CHILD_PTR(%r12), %rax
-    movq AST_OFF_NEXT_PTR(%rax), %rdi
-    testq %rdi, %rdi
-    jz .L_cn_actor_skip
-    call checker_check_node
-    jmp .L_cn_actor_skip
-
-.L_cn_chk_conc_others:
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_tjoin(%rip), %rdx
-    movq $11, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_ccreate(%rip), %rdx
-    movq $11, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_csend(%rip), %rdx
-    movq $9, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_crecv(%rip), %rdx
-    movq $9, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_acreate(%rip), %rdx
-    movq $13, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_aadd(%rip), %rdx
-    movq $10, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_aload(%rip), %rdx
-    movq $11, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_frunpar(%rip), %rdx
-    movq $18, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cn_children
-
-    leaq chk_beta_table(%rip), %r13
-.L_cn_beta_loop:
+    leaq builtin_contracts(%rip), %r13
+.L_contract:
     movq (%r13), %rdx
     testq %rdx, %rdx
     jz .L_cn_beta_done
@@ -687,9 +527,62 @@ checker_check_node:
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call chk_slice_eq
     testq %rax, %rax
-    jnz .L_cn_children
-    addq $16, %r13
-    jmp .L_cn_beta_loop
+    jnz .L_builtin
+    addq $32, %r13
+    jmp .L_contract
+.L_builtin:
+    movq chk_effects(%rip), %rax
+    cmpq $-1, %rax
+    jne .L_mask
+    # Legacy sources without require never get raw system calls implicitly.
+    movq $59, %rax
+.L_mask:
+    notq %rax
+    andq 24(%r13), %rax
+    testq $1, %rax
+    jnz .L_cn_err_cap
+    testq $2, %rax
+    jnz .L_cn_err_mem
+    testq %rax, %rax
+    jnz .L_missing_effect
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    xorq %rcx, %rcx
+.L_arg_count:
+    testq %rdi, %rdi
+    jz .L_arg_done
+    incq %rcx
+    movq AST_OFF_NEXT_PTR(%rdi), %rdi
+    jmp .L_arg_count
+.L_arg_done:
+    cmpq 16(%r13), %rcx
+    jne .L_cn_err_type
+    leaq chk_kw_spawn(%rip), %rax
+    cmpq (%r13), %rax
+    je .L_worker
+    leaq chk_kw_tspawn(%rip), %rax
+    cmpq (%r13), %rax
+    jne .L_cn_children
+.L_worker:
+    movq AST_OFF_CHILD_PTR(%r12), %rcx
+    cmpq $AST_IDENT, AST_OFF_TYPE(%rcx)
+    jne .L_cn_err_fn
+    movq AST_OFF_NAME_PTR(%rcx), %rdi
+    movq AST_OFF_NAME_LEN(%rcx), %rsi
+    call chk_has_fn
+    testq %rax, %rax
+    jz .L_cn_err_fn
+    movq AST_OFF_CHILD_PTR(%r12), %rcx
+    movq AST_OFF_NEXT_PTR(%rcx), %rdi
+    testq %rdi, %rdi
+    jnz .L_worker_arg
+    movq AST_OFF_RIGHT_PTR(%r12), %rdi
+.L_worker_arg:
+    call checker_walk_list
+    jmp .L_cn_actor_skip_if_ok
+.L_missing_effect:
+    bsfq %rax, %rax
+    addq $6, %rax
+    jmp .L_cn_set_err
 .L_cn_beta_done:
 
     movq AST_OFF_NAME_PTR(%r12), %rdi
@@ -778,7 +671,7 @@ checker_check_node:
     cmpq $TYPE_STR, %rax
     jne .L_cnb_chk_r_str
     cmpq $TYPE_STR, %rcx
-    je .L_cn_children
+    je .L_string_pair
     cmpq $TYPE_UNKNOWN, %rcx
     je .L_cn_children
     jmp .L_cn_err_type
@@ -789,6 +682,10 @@ checker_check_node:
     je .L_cn_children
     jmp .L_cn_err_type
 
+.L_string_pair:
+    cmpq $TOK_PLUS, AST_OFF_VAL(%r12)
+    je .L_cn_alloc_chk
+    jmp .L_cn_children
 .L_cnb_num_only:
     cmpq $TYPE_STR, %rax
     jge .L_cn_err_type

@@ -2,7 +2,11 @@
 
 **AxiomLang** is an experimental Linux x86-64 systems language. Its assembly compiler invokes GNU as and ld. Programs use Linux syscalls without libc.
 
-Scalar annotations, arrays, functions, structs, strings, SSE2 and manual arena operations are supported. Type and capability checks are partial. Memory safety, bounded latency and cross-language performance claims have not been established. Stage 1 supports literal output only.
+Scalar annotations, arrays, functions, structs, strings, SSE2 and manual arena operations are supported. Type and capability checks are partial. Memory safety, bounded latency and cross-language performance claims have not been established. The legacy axlc_stage1 demo supports literal output only.
+
+## Extended checks
+
+Use `make bootstrap` to rebuild the [self-hosting subset](docs/bootstrap.md) twice and compare assembly and ELF. The legacy literal demo remains separate. Use `make verify` and `make mutation-test` for regression and mutation checks. The [local dependency graph](docs/packages.md) supports `axpm lock`, `axpm build --locked` and `axpm test --all` with Python 3.11+. Raw system calls now require explicit Syscall permission.
 
 ## Prerequisites and Building
 

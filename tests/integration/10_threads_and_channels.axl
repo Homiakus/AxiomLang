@@ -1,4 +1,4 @@
-require [Memory, IO]
+require [Memory, IO, Thread]
 
 fn atomic_worker(cnt: int) -> int {
     let mut i = 0

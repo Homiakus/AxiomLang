@@ -1,0 +1,374 @@
+require [Memory, IO]
+
+// Recursive descent compiler for the bootstrap subset. State holds token
+// boundaries, label sequence and the current function's symbol table.
+fn fail() {
+    exit(2)
+}
+
+fn alpha(c: int) -> int {
+    return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn digit(c: int) -> int {
+    return c >= 48 && c <= 57
+}
+
+fn scan(s: str, m: int) {
+    let mut i = map_get(m, "end")
+    let n = len(s)
+    while i < n && (char_at(s, i) <= 32 || char_at(s, i) == 59 || substr(s, i, 2) == "//") {
+        if char_at(s, i) == 47 {
+            while i < n && char_at(s, i) != 10 { i = i + 1 }
+        } else { i = i + 1 }
+    }
+    map_set(m, "start", i)
+    if i >= n { map_set(m, "end", i) return 0 }
+    let c = char_at(s, i)
+    i = i + 1
+    if alpha(c) {
+        while i < n && (alpha(char_at(s, i)) || digit(char_at(s, i))) { i = i + 1 }
+    } else if digit(c) {
+        while i < n && digit(char_at(s, i)) { i = i + 1 }
+    } else if c == 34 {
+        while i < n && char_at(s, i) != 34 {
+            if char_at(s, i) == 92 || char_at(s, i) < 32 { fail() }
+            i = i + 1
+        }
+        if i >= n { fail() }
+        i = i + 1
+    } else {
+        let pair = substr(s, i - 1, 2)
+        if pair == "==" || pair == "!=" || pair == "<=" || pair == ">=" || pair == "->" || pair == "&&" || pair == "||" {
+            i = i + 1
+        }
+    }
+    map_set(m, "end", i)
+}
+
+fn token(s: str, m: int) -> str {
+    let i = map_get(m, "start")
+    return substr(s, i, map_get(m, "end") - i)
+}
+
+fn accept(s: str, m: int, want: str) -> int {
+    if token(s, m) == want {
+        scan(s, m)
+        return 1
+    }
+    return 0
+}
+
+fn expect(s: str, m: int, want: str) {
+    if !accept(s, m, want) { fail() }
+}
+
+fn ident(s: str, m: int) -> str {
+    let name = token(s, m)
+    if !alpha(char_at(name, 0)) { fail() }
+    scan(s, m)
+    return name
+}
+
+fn serial(m: int) -> int {
+    let n = map_get(m, "label") + 1
+    map_set(m, "label", n)
+    return n
+}
+
+fn label(prefix: str, id: int, suffix: str) {
+    print(prefix)
+    print(int_to_str(id))
+    println(suffix)
+}
+
+fn slot(m: int, name: str) -> int {
+    let offset = map_get(map_get(m, "locals"), name)
+    if offset == 0 { fail() }
+    return offset
+}
+
+fn bind(m: int, name: str, kind: int, mutable: int) -> int {
+    let locals = map_get(m, "locals")
+    let offset = map_get(m, "offset") + 8
+    if offset > 1024 || map_has(locals, name) { fail() }
+    map_set(m, "offset", offset)
+    map_set(locals, name, offset)
+    map_set(map_get(m, "types"), name, kind)
+    map_set(map_get(m, "mut"), name, mutable)
+    return offset
+}
+
+fn annotation(s: str, m: int) -> int {
+    if accept(s, m, "str") || accept(s, m, "string") { return 2 }
+    expect(s, m, "int")
+    return 1
+}
+
+fn reg(i: int) -> str {
+    if i == 0 { return "%rdi" }
+    if i == 1 { return "%rsi" }
+    if i == 2 { return "%rdx" }
+    if i == 3 { return "%rcx" }
+    if i == 4 { return "%r8" }
+    if i == 5 { return "%r9" }
+    fail()
+    return ""
+}
+
+fn invoke(s: str, m: int, name: str) -> int {
+    let mut count = 0
+    let mut kind = 0
+    if !accept(s, m, ")") {
+        let mut more = 1
+        while more {
+            kind = expr(s, m, 1)
+            println("pushq %rax")
+            count = count + 1
+            more = accept(s, m, ",")
+        }
+        expect(s, m, ")")
+    }
+    let mut i = count
+    while i > 0 {
+        i = i - 1
+        print("popq ")
+        println(reg(i))
+    }
+    if name == "println" || name == "print" {
+        if count != 1 { fail() }
+        if kind == 2 { println("call axiom_print_str") } else { println("call axiom_print_i64") }
+        if name == "println" { println("call boot_newline") }
+        return 1
+    }
+    if name == "len" { println("movq (%rdi), %rax") return 1 }
+    if name == "exit" { println("movq $60, %rax") println("syscall") return 1 }
+    if name == "map_get" || name == "map_set" || name == "map_has" || name == "map_create" || name == "int_to_str" {
+        print("call axiom_")
+    } else if name == "to_int" || name == "read_file" || name == "arg" || name == "args_count" || name == "char_at" || name == "substr" {
+        print("call ax_fn_")
+    } else { print("call user_") }
+    println(name)
+    if name == "read_file" || name == "arg" || name == "substr" || name == "int_to_str" { return 2 }
+    if map_get(map_get(m, "results"), name) == 2 { return 2 }
+    return 1
+}
+
+fn primary(s: str, m: int) -> int {
+    if accept(s, m, "(") {
+        let k = expr(s, m, 1)
+        expect(s, m, ")")
+        return k
+    }
+    if accept(s, m, "!") {
+        primary(s, m)
+        println("testq %rax, %rax")
+        println("sete %al")
+        println("movzbq %al, %rax")
+        return 1
+    }
+    if accept(s, m, "-") {
+        primary(s, m)
+        println("negq %rax")
+        return 1
+    }
+    let t = token(s, m)
+    let c = char_at(t, 0)
+    scan(s, m)
+    if digit(c) {
+        print("movabsq $")
+        print(int_to_str(to_int(t)))
+        println(", %rax")
+        return 1
+    }
+    if c == 34 {
+        let id = serial(m)
+        println(".pushsection .rodata")
+        label(".Ls", id, ":")
+        label(".quad ", len(t) - 2, ", .+8")
+        let mut i = 1
+        while i < len(t) - 1 {
+            label(".byte ", char_at(t, i), "")
+            i = i + 1
+        }
+        println(".popsection")
+        label("leaq .Ls", id, "(%rip), %rax")
+        return 2
+    }
+    if !alpha(c) { fail() }
+    if accept(s, m, "(") { return invoke(s, m, t) }
+    label("movq -", slot(m, t), "(%rbp), %rax")
+    return map_get(map_get(m, "types"), t)
+}
+
+fn precedence(op: str) -> int {
+    if op == "||" { return 1 }
+    if op == "&&" { return 2 }
+    if op == "==" || op == "!=" { return 3 }
+    if op == "<" || op == ">" || op == "<=" || op == ">=" { return 4 }
+    if op == "+" || op == "-" { return 5 }
+    if op == "*" || op == "/" { return 6 }
+    return 0
+}
+
+fn binary(op: str, left: int, right: int) -> int {
+    println("movq %rax, %rcx")
+    println("popq %rax")
+    if left != right { fail() }
+    if left == 2 {
+        println("movq %rax, %rdi")
+        println("movq %rcx, %rsi")
+        if op == "+" { println("call axiom_str_concat") return 2 }
+        if op != "==" && op != "!=" { fail() }
+        println("call axiom_str_eq")
+        if op == "!=" { println("xorq $1, %rax") }
+        return 1
+    }
+    if op == "+" { println("addq %rcx, %rax") return 1 }
+    if op == "-" { println("subq %rcx, %rax") return 1 }
+    if op == "*" { println("imulq %rcx, %rax") return 1 }
+    if op == "/" { println("call boot_div") return 1 }
+    println("cmpq %rcx, %rax")
+    if op == "==" { println("sete %al") }
+    if op == "!=" { println("setne %al") }
+    if op == "<" { println("setl %al") }
+    if op == ">" { println("setg %al") }
+    if op == "<=" { println("setle %al") }
+    if op == ">=" { println("setge %al") }
+    println("movzbq %al, %rax")
+    return 1
+}
+
+fn expr(s: str, m: int, threshold: int) -> int {
+    let mut k = primary(s, m)
+    let mut op = token(s, m)
+    while precedence(op) >= threshold {
+        scan(s, m)
+        if op == "&&" || op == "||" {
+            let id = serial(m)
+            println("testq %rax, %rax")
+            if op == "&&" { label("jz .Lb", id, "") } else { label("jnz .Lb", id, "") }
+            expr(s, m, precedence(op) + 1)
+            label(".Lb", id, ":")
+            println("testq %rax, %rax")
+            println("setnz %al")
+            println("movzbq %al, %rax")
+            k = 1
+        } else {
+            let rhs = precedence(op) + 1
+            println("pushq %rax")
+            let other = expr(s, m, rhs)
+            k = binary(op, k, other)
+        }
+        op = token(s, m)
+    }
+    return k
+}
+
+fn branch(s: str, m: int) {
+    let no = serial(m)
+    let done = serial(m)
+    expr(s, m, 1)
+    println("testq %rax, %rax")
+    label("jz .Lb", no, "")
+    block(s, m)
+    label("jmp .Lb", done, "")
+    label(".Lb", no, ":")
+    if accept(s, m, "else") {
+        if accept(s, m, "if") { branch(s, m) } else { block(s, m) }
+    }
+    label(".Lb", done, ":")
+}
+
+fn block(s: str, m: int) {
+    expect(s, m, "{")
+    while !accept(s, m, "}") {
+        if accept(s, m, "let") {
+            let mutable = accept(s, m, "mut")
+            let local = ident(s, m)
+            expect(s, m, "=")
+            let value = expr(s, m, 1)
+            label("movq %rax, -", bind(m, local, value, mutable), "(%rbp)")
+        } else if accept(s, m, "if") {
+            branch(s, m)
+        } else if accept(s, m, "while") {
+            let head = serial(m)
+            let end = serial(m)
+            label(".Lb", head, ":")
+            expr(s, m, 1)
+            println("testq %rax, %rax")
+            label("jz .Lb", end, "")
+            block(s, m)
+            label("jmp .Lb", head, "")
+            label(".Lb", end, ":")
+        } else if accept(s, m, "return") {
+            expr(s, m, 1)
+            println("leave")
+            println("ret")
+        } else {
+            let name = ident(s, m)
+            if accept(s, m, "=") {
+                if !map_get(map_get(m, "mut"), name) { fail() }
+                if expr(s, m, 1) != map_get(map_get(m, "types"), name) { fail() }
+                label("movq %rax, -", slot(m, name), "(%rbp)")
+            } else {
+                expect(s, m, "(")
+                invoke(s, m, name)
+            }
+        }
+    }
+}
+
+fn function(s: str, m: int) {
+    expect(s, m, "fn")
+    let name = ident(s, m)
+    print("user_")
+    print(name)
+    println(":")
+    println("pushq %rbp")
+    println("movq %rsp, %rbp")
+    println("subq $1024, %rsp")
+    map_set(m, "locals", map_create(256))
+    map_set(m, "types", map_create(256))
+    map_set(m, "mut", map_create(256))
+    map_set(m, "offset", 0)
+    expect(s, m, "(")
+    let mut i = 0
+    while !accept(s, m, ")") {
+        if i > 0 { expect(s, m, ",") }
+        let param = ident(s, m)
+        let mut kind = 1
+        if accept(s, m, ":") { kind = annotation(s, m) }
+        print("movq ")
+        print(reg(i))
+        label(", -", bind(m, param, kind, 0), "(%rbp)")
+        i = i + 1
+    }
+    if accept(s, m, "->") { map_set(map_get(m, "results"), name, annotation(s, m)) }
+    block(s, m)
+    println("xorq %rax, %rax")
+    println("leave")
+    println("ret")
+}
+
+fn main() {
+    if args_count() != 2 { return 2 }
+    let src = read_file(arg(1))
+    if len(src) == 0 || len(src) >= 65536 { return 2 }
+    let state = map_create(32)
+    map_set(state, "results", map_create(256))
+    scan(src, state)
+    if accept(src, state, "require") {
+        expect(src, state, "[")
+        expect(src, state, "Memory")
+        expect(src, state, ",")
+        expect(src, state, "IO")
+        expect(src, state, "]")
+    }
+    println(".text")
+    println(".global user_main")
+    while len(token(src, state)) > 0 {
+        function(src, state)
+    }
+    return 0
+}

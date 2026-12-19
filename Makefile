@@ -34,6 +34,7 @@ build-axpm:
 	@mkdir -p $(BIN_DIR) build/
 	as -g -o build/axpm.o src_asm/axpm/main.s
 	ld -o $(AXPM) build/axpm.o
+	cp tools/project.py $(BIN_DIR)/project.py
 	@echo "==> $(AXPM) built successfully."
 
 build-lsp:
@@ -60,11 +61,9 @@ build-browser:
 
 install: build-asm build-axpm build-lsp
 	@echo "==> Installing binaries to $(INSTALL_PREFIX)..."
-	sudo cp $(ASM_COMPILER) $(INSTALL_PREFIX)/axlc_asm
-	sudo cp $(ASM_COMPILER) $(INSTALL_PREFIX)/axlc
-	sudo cp $(AXPM) $(INSTALL_PREFIX)/axpm
-	sudo cp $(LSP_SERVER) $(INSTALL_PREFIX)/axiom_lsp
-	sudo chmod +x $(INSTALL_PREFIX)/axlc $(INSTALL_PREFIX)/axlc_asm $(INSTALL_PREFIX)/axpm $(INSTALL_PREFIX)/axiom_lsp
+	install -d "$(DESTDIR)$(INSTALL_PREFIX)"
+	install -m755 $(ASM_COMPILER) $(BIN_DIR)/axlc $(AXPM) $(LSP_SERVER) "$(DESTDIR)$(INSTALL_PREFIX)"
+	install -m644 $(BIN_DIR)/project.py "$(DESTDIR)$(INSTALL_PREFIX)"
 
 test: build-asm build-axpm build-lsp
 	@echo "==> Running Pure Assembly Verification on Test Suite..."
@@ -168,7 +167,27 @@ run-examples: build-asm
 .PHONY: verify
 verify: build-stage1 build-axpm build-lsp
 	python3 tests/verify.py
+	python3 -B tests/effects.py
+	python3 -B tests/projects.py
 
 .PHONY: mutation-test
 mutation-test: build-stage1
 	python3 -B tests/mutations.py
+
+# Self-hosting subset. Identical object basenames avoid changing ELF STT_FILE.
+.PHONY: bootstrap
+bootstrap: build-asm
+	@mkdir -p build/pass2 build/pass3
+	as -I. -o build/templates.o src_asm/runtime/templates.inc
+	objcopy -O binary -j .text build/templates.o build/bootstrap_runtime.s
+	as -I. -o build/bootrt.o bootstrap/start.s
+	bin/axlc bootstrap/compiler.axl -o bin/boot1
+	bin/boot1 bootstrap/compiler.axl > build/pass2/compiler.s
+	as -o build/pass2/compiler.o build/pass2/compiler.s
+	ld -o bin/boot2 build/bootrt.o build/pass2/compiler.o
+	bin/boot2 bootstrap/compiler.axl > build/pass3/compiler.s
+	as -o build/pass3/compiler.o build/pass3/compiler.s
+	ld -o bin/boot3 build/bootrt.o build/pass3/compiler.o
+	cmp build/pass2/compiler.s build/pass3/compiler.s
+	cmp bin/boot2 bin/boot3
+	python3 -B tests/bootstrap.py

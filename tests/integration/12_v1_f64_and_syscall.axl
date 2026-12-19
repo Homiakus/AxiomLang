@@ -1,4 +1,4 @@
-require [Memory, IO]
+require [Memory, IO, Syscall]
 
 fn main() {
     // 1. Hardware SSE2 IEEE-754 f64 arithmetic & sqrt

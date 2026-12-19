@@ -4,7 +4,7 @@
 axpm_banner:
     .ascii "================================================================================\n"
     .ascii "  📦 AXPM: Axiom Package & Dependency Manager (v1.0.0 — Pure x86_64 ASM)\n"
-    .ascii "  ⚡ Direct Kernel Syscalls | Zero Node/Python/Go | Deterministic Safe Builds\n"
+    .ascii "  ⚡ Direct Kernel Syscalls | Native build | Optional project tools\n"
     .ascii "================================================================================\n"
 axpm_banner_len = . - axpm_banner
 
@@ -14,8 +14,17 @@ axpm_usage:
     .ascii "   axpm build                 - Собрать проект чистым ASM компилятором\n"
     .ascii "   axpm run                   - Собрать и мгновенно запустить бинарник\n"
     .ascii "   axpm test                  - Запустить tests/main.axl\n"
+    .ascii "   axpm lock | tree | check   - Local dependency graph (Python 3.11+)\n"
+    .ascii "   axpm build|run|test --locked   - Verify axiom.lock before building\n"
+    .ascii "   axpm test --all             - Discover tests/**/*.axl\n"
 axpm_usage_len = . - axpm_usage
 
+python_bin: .asciz "/usr/bin/python3"
+isolated: .asciz "-I"
+project_name: .asciz "project.py"
+cmd_lock: .asciz "lock"
+cmd_check: .asciz "check"
+cmd_tree: .asciz "tree"
 str_cmd_init:  .asciz "init"
 str_cmd_build: .asciz "build"
 str_cmd_run:   .asciz "run"
@@ -109,6 +118,7 @@ _start:
     cmpb $47, (%rsi,%rax)
     jne .L_basename
     leaq 1(%rsi,%rax), %rdi
+    movq %rdi, %r15
     leaq compiler_name(%rip), %rsi
     movq $9, %rcx
     rep movsb
@@ -130,6 +140,21 @@ _start:
     testl %eax, %eax
     jz handle_init
 
+    cmpq $2, %r12
+    jg handle_project
+    leaq cmd_check(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+    leaq cmd_lock(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+    leaq cmd_tree(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+
     leaq str_cmd_build(%rip), %rsi
     call strcmp
     testl %eax, %eax
@@ -144,6 +169,25 @@ _start:
     call strcmp
     testl %eax, %eax
     jz handle_test
+
+# Keep plain build/run/test freestanding. The sibling project tool receives
+# the original arguments after argv[0] and a standard isolated Python runtime.
+handle_project:
+    movq %r15, %rdi
+    leaq project_name(%rip), %rsi
+    movq $11, %rcx
+    rep movsb
+    leaq 8(%r13,%r12,8), %rdx
+    leaq compiler_bin_path(%rip), %rax
+    movq %rax, (%r13)
+    leaq isolated(%rip), %rax
+    movq %rax, -8(%r13)
+    leaq python_bin(%rip), %rdi
+    movq %rdi, -16(%r13)
+    leaq -16(%r13), %rsi
+    movq $59, %rax
+    syscall
+    jmp init_error
 
 show_usage_and_exit:
     movq $SYS_WRITE, %rax

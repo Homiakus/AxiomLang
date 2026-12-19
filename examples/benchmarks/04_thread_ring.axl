@@ -1,4 +1,4 @@
-require [Memory, IO]
+require [Memory, IO, Thread]
 
 // Two participants pass a token through two bounded channels.
 fn relay(pair) {
