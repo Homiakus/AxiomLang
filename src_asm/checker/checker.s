@@ -131,7 +131,7 @@ chk_effects: .quad 0
 .global chk_err_code, chk_err_line
 chk_err_code:   .quad 0
 chk_err_line:   .quad 0
-chk_deny_io:    .quad 0
+
 chk_deny_mem:   .quad 0
 
 chk_fn_ptrs:    .skip 4096 * 8
@@ -171,7 +171,7 @@ checker_verify_program:
     movq $0, chk_err_code(%rip)
     movq $0, chk_err_line(%rip)
     movq $-1, chk_effects(%rip)
-    movq $0, chk_deny_io(%rip)
+
     movq $0, chk_deny_mem(%rip)
     movq $0, chk_fn_cnt(%rip)
     movq $0, chk_var_cnt(%rip)
@@ -205,9 +205,6 @@ checker_collect_top:
     jne .L_cct_fn
     movq AST_OFF_RIGHT_PTR(%r12), %rax
     andq %rax, chk_effects(%rip)
-    testq $1, AST_OFF_RIGHT_PTR(%r12)
-    jne .L_cct_mem
-    movq $1, chk_deny_io(%rip)
 .L_cct_mem:
     movq AST_OFF_RIGHT_PTR(%r12), %rcx
     testq $0x10000, %rcx
@@ -297,6 +294,8 @@ checker_check_node:
     movq AST_OFF_TYPE(%r12), %rax
     cmpq $1, %rax
     jl .L_cn_err_syntax
+    cmpq $AST_REGION, %rax
+    je .L_cn_region
     cmpq $25, %rax
     jg .L_cn_err_syntax
 
@@ -322,12 +321,14 @@ checker_check_node:
     je .L_cn_for
     cmpq $AST_ASSIGN, %rax
     je .L_cn_assign
+    cmpq $AST_INDEX, %rax
+    je .L_cn_index
     cmpq $AST_IDENT, %rax
     je .L_cn_ident
     cmpq $AST_CALL, %rax
     je .L_cn_call
     cmpq $AST_ARRAY, %rax
-    je .L_cn_alloc_chk
+    je .L_cn_array
     cmpq $AST_STRUCT_LIT, %rax
     je .L_cn_alloc_chk
     cmpq $AST_UNARY, %rax
@@ -346,10 +347,52 @@ checker_check_node:
     leave
     ret
 
+.L_cn_array:
+    cmpq $0, chk_deny_mem(%rip)
+    jne .L_cn_err_mem
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call checker_walk_list
+    testq %rax, %rax
+    jnz .L_cn_err
+    movq AST_OFF_CHILD_PTR(%r12), %r13
+    testq %r13, %r13
+    jz .L_cn_actor_skip
+    movq %r13, %rdi
+    call checker_infer_type
+    cmpq $TYPE_STR, %rax
+    sete %al
+    movzbq %al, %rax
+    pushq %rax
+.L_element_next:
+    movq AST_OFF_NEXT_PTR(%r13), %r13
+    testq %r13, %r13
+    jz .L_elements_done
+    movq %r13, %rdi
+    call checker_infer_type
+    cmpq $TYPE_STR, %rax
+    sete %al
+    cmpb (%rsp), %al
+    je .L_element_next
+    popq %rax
+    jmp .L_cn_err_type
+.L_elements_done:
+    popq %rax
+    jmp .L_cn_actor_skip
+
 .L_cn_alloc_chk:
     cmpq $0, chk_deny_mem(%rip)
     jne .L_cn_err_mem
     jmp .L_cn_children
+
+.L_cn_region:
+    cmpq $0, chk_deny_mem(%rip)
+    jne .L_cn_err_mem
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call region_effect
+    testq %rax, %rax
+    jns .L_cn_scope
+    movq $12, %rax
+    jmp .L_cn_set_err
 
 .L_cn_scope:
     movq chk_var_cnt(%rip), %r13
@@ -397,6 +440,13 @@ checker_check_node:
     jae .L_cn_err_type
     cmpq $255, AST_OFF_VAL(%rdi)
     je .L_cn_err_type
+    pushq %rdi
+    movq AST_OFF_NAME_LEN(%rdi), %rsi
+    movq AST_OFF_NAME_PTR(%rdi), %rdi
+    call chk_has_var
+    popq %rdi
+    testq %rax, %rax
+    jnz .L_cn_err_type
     pushq %rdi
     movq AST_OFF_NAME_PTR(%rdi), %rax
     movq AST_OFF_NAME_LEN(%rdi), %rsi
@@ -469,6 +519,8 @@ checker_check_node:
     jne .L_cnf_add
     movq $TYPE_STR, %rdx
 .L_cnf_add:
+    # Preserve element kind until codegen, after the checker has left this scope.
+    movq %rdx, AST_OFF_VAL(%r12)
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call chk_add_var
@@ -491,8 +543,31 @@ checker_check_node:
     call chk_get_var_type
     cmpb $0, chk_mut(%r8)
     je .L_cn_err_type
-    cmpq $0, AST_OFF_RIGHT_PTR(%r12)
+    movq AST_OFF_RIGHT_PTR(%r12), %rcx
+    testq %rcx, %rcx
+    jz .L_assign_plain
+    cmpq $AST_INDEX, AST_OFF_TYPE(%rcx)
     jne .L_cn_children
+    cmpq $TYPE_INT, %rax
+    je .L_cn_err_type
+    cmpq $TYPE_STR, %rax
+    je .L_cn_err_type
+    cmpq $TYPE_STR_ARR, %rax
+    je .L_store_string
+    cmpq $TYPE_ARR, %rax
+    jne .L_cn_children
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call checker_infer_type
+    cmpq $TYPE_STR, %rax
+    je .L_cn_err_type
+    jmp .L_cn_children
+.L_store_string:
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call checker_infer_type
+    cmpq $TYPE_STR, %rax
+    jne .L_cn_err_type
+    jmp .L_cn_children
+.L_assign_plain:
     movq %rax, %r13
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
@@ -504,6 +579,15 @@ checker_check_node:
     jne .L_cn_err_type
     jmp .L_cn_children
 
+.L_cn_index:
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    testq %rdi, %rdi
+    jz .L_cn_children
+    call checker_infer_type
+    cmpq $TYPE_STR_ARR, %rax
+    jne .L_cn_children
+    movq $TYPE_STR, AST_OFF_VAL(%r12)
+    jmp .L_cn_children
 .L_cn_ident:
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
@@ -633,11 +717,6 @@ checker_check_node:
     movq AST_OFF_NEXT_PTR(%rbx), %rbx
     jmp .L_cnc_tloop
 
-.L_cn_io_call:
-    cmpq $0, chk_deny_io(%rip)
-    jne .L_cn_err_cap
-    jmp .L_cn_children
-
 .L_cn_unary:
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
@@ -748,6 +827,14 @@ checker_infer_type:
     testq %rdi, %rdi
     jz .L_cit_unk
     movq AST_OFF_TYPE(%rdi), %rax
+    cmpq $AST_INDEX, %rax
+    jne .L_cit_scalar
+    movq AST_OFF_CHILD_PTR(%rdi), %rdi
+    call checker_infer_type
+    cmpq $TYPE_STR_ARR, %rax
+    je .L_cit_str
+    jmp .L_cit_unk
+.L_cit_scalar:
     cmpq $AST_INT, %rax
     je .L_cit_int
     cmpq $AST_EXPR_BIN, %rax

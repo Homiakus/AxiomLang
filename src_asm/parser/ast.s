@@ -819,7 +819,7 @@ parse_block:
 .L_pb_loop:
     movq cur_tok_type(%rip), %rax
     cmpq $TOK_EOF, %rax
-    je .L_pb_done
+    je .L_pb_unclosed
     cmpq $TOK_RBRACE, %rax
     je .L_pb_close
     cmpq $0, p_has_error(%rip)
@@ -839,6 +839,9 @@ parse_block:
     movq %rax, %r13
     jmp .L_pb_loop
 
+.L_pb_unclosed:
+    movq $1, p_has_error(%rip)
+    jmp .L_pb_done
 .L_pb_close:
     call next_tok
 .L_pb_done:
@@ -869,6 +872,8 @@ parse_stmt:
     je .L_st_while
     cmpq $TOK_FOR, %rax
     je .L_st_for
+    cmpq $TOK_REGION, %rax
+    je .L_st_region
     cmpq $TOK_RECEIVE, %rax
     je .L_st_receive
     cmpq $TOK_SPAWN, %rax
@@ -1005,6 +1010,22 @@ parse_stmt:
     call parse_stmt
     movq %rax, AST_OFF_RIGHT_PTR(%r13)
 .L_sif_done:
+    movq %r12, %rax
+    popq %r14
+    popq %r13
+    popq %r12
+    leave
+    ret
+
+.L_st_region:
+    call next_tok
+    cmpq $TOK_LBRACE, cur_tok_type(%rip)
+    jne .L_sl_err
+    movq $AST_REGION, %rdi
+    call parser_create_node
+    movq %rax, %r12
+    call parse_block
+    movq %rax, AST_OFF_CHILD_PTR(%r12)
     movq %r12, %rax
     popq %r14
     popq %r13

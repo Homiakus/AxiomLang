@@ -165,10 +165,11 @@ run-examples: build-asm
 	./$(ASM_COMPILER) examples/19_pipeline_demo.axl -run
 
 .PHONY: verify
-verify: build-stage1 build-axpm build-lsp
+verify: build-stage1 build-axpm build-lsp scalar-runtime
 	python3 tests/verify.py
 	python3 -B tests/effects.py
 	python3 -B tests/projects.py
+	python3 -B tests/differential.py
 
 .PHONY: mutation-test
 mutation-test: build-stage1
@@ -176,11 +177,15 @@ mutation-test: build-stage1
 
 # Self-hosting subset. Identical object basenames avoid changing ELF STT_FILE.
 .PHONY: bootstrap
-bootstrap: build-asm
-	@mkdir -p build/pass2 build/pass3
+.PHONY: scalar-runtime
+scalar-runtime:
+	@mkdir -p build
 	as -I. -o build/templates.o src_asm/runtime/templates.inc
 	objcopy -O binary -j .text build/templates.o build/bootstrap_runtime.s
 	as -I. -o build/bootrt.o bootstrap/start.s
+
+bootstrap: build-asm scalar-runtime
+	@mkdir -p build/pass2 build/pass3
 	bin/axlc bootstrap/compiler.axl -o bin/boot1
 	bin/boot1 bootstrap/compiler.axl > build/pass2/compiler.s
 	as -o build/pass2/compiler.o build/pass2/compiler.s

@@ -19,6 +19,7 @@ kw_actor:   .ascii "actor"
 kw_spawn:   .ascii "spawn"
 kw_send:    .ascii "send"
 kw_receive: .ascii "receive"
+kw_region: .ascii "region"
 kw_while:   .ascii "while"
 
 # Keyword table: ptr, len, tok_id
@@ -42,6 +43,7 @@ kw_table:
     .quad kw_spawn,   5, TOK_SPAWN
     .quad kw_send,    4, TOK_SEND
     .quad kw_receive, 7, TOK_RECEIVE
+    .quad kw_region,  6, TOK_REGION
     .quad kw_while,   5, TOK_WHILE
     .quad 0, 0, 0
 

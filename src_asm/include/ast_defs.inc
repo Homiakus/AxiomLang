@@ -27,6 +27,7 @@
 .equ AST_STRUCT,     23
 .equ AST_STRUCT_LIT, 24
 .equ AST_FIELD,      25
+.equ AST_REGION,     26
 
 .equ AST_OFF_TYPE,      0
 .equ AST_OFF_NAME_PTR,  8

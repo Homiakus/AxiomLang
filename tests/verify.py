@@ -39,6 +39,8 @@ def check_programs(tmp):
             equal(run(target, code=status), expected)
 
     for body in [
+        'let a = ["x", 1]', 'let mut a = ["x"] a[0] = 1',
+        'let mut a = [1] a[0] = "x"',
         'let x: int = "a"', 'let x: string = 1', 'let x = 1 x = 2',
         'let mut x = 1 x = "bad"', 'let a = [1] a[0] = 2',
         'if 0 { let x = 1 } println(x)', 'if 1 { let x = 2 } else { println(x) }',
@@ -52,6 +54,8 @@ def check_programs(tmp):
         'require [Memory]\nfn main() { println(42) }',
     ]:
         probe(program, reject=True)
+    probe('fn main() { region { let t = int_to_str(1) } let t = 42 println(t) }', b'42\n')
+    probe('fn main() { let a = ["Ada", "Lin"] println(a[1]) for x in a { println(x) } }', b'Lin\nAda\nLin\n')
     probe('fn main() { let z = 0 println(10 / z) }', status=70)
     probe('fn main() { let x = -9223372036854775807 - 1 println(x / -1) }', status=72)
     probe('fn main() { println(10 / (3 - 3)) }', reject=True)

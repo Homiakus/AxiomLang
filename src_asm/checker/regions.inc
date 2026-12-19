@@ -11,6 +11,7 @@ region_calls:
     .quad kw_len_str,      3, 0
     .quad 0, 0, 0
 .section .text
+.global region_effect
 region_effect:
     pushq %r12
     pushq %r13

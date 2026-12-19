@@ -54,6 +54,7 @@
 .equ TOK_SEND,     21
 .equ TOK_RECEIVE,  22
 .equ TOK_WHILE,    23
+.equ TOK_REGION,   24
 
 # Delimiters & Operators
 .equ TOK_ASSIGN,   30  # =

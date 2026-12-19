@@ -1,0 +1,13 @@
+require [Memory, IO]
+fn main() {
+    let before = arena_used()
+    let mut i = 0
+    while i < 1000 {
+        region {
+            let pair = [i, i + 1]
+            let text = int_to_str(pair[0])
+        }
+        i = i + 1
+    }
+    println(arena_used() - before)
+}

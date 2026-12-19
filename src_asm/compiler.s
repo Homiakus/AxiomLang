@@ -668,6 +668,8 @@ codegen_stmt:
     call dwarf_emit_loc
 
     movq AST_OFF_TYPE(%r12), %rax
+    cmpq $AST_REGION, %rax
+    je .L_explicit_region
     cmpq $AST_LET, %rax
     je .L_cs_let
     cmpq $AST_ASSIGN, %rax
@@ -684,6 +686,16 @@ codegen_stmt:
     je .L_cs_for
     jmp .L_cs_done
 
+.L_explicit_region:
+    leaq region_begin(%rip), %rsi
+    movq $region_begin_len, %rcx
+    call append_to_output
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call codegen_stmt_list
+    leaq explicit_end(%rip), %rsi
+    movq $explicit_end_len, %rcx
+    call append_to_output
+    jmp .L_cs_done
 .L_cs_let:
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call codegen_expr
@@ -695,11 +707,9 @@ codegen_stmt:
     call var_alloc_reg_if_avail
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call expr_is_str
-    testq %rax, %rax
-    jz .L_let_store
+    movq %rax, %rdx
     movq %r14, %rdi
-    call var_mark_str
-.L_let_store:
+    call var_set_string_flag
     movq %r14, %rax
     jmp .L_cs_store_var
 
@@ -1282,6 +1292,11 @@ codegen_stmt:
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call var_get_or_alloc
     movq %rax, %r14              # loop var offset
+    movq %r14, %rdi
+    xorq %rdx, %rdx
+    cmpq $2, AST_OFF_VAL(%r12)
+    sete %dl
+    call var_set_string_flag
 
     call var_alloc_anon
     movq %rax, %r15              # end var offset
@@ -1371,27 +1386,6 @@ codegen_stmt:
 
 .L_for_coll_cg:
     # Collection loop: r14 = item var, r15 = idx var, push arr_off on stack
-    # Infer if iterating over string array -> mark loop var as string
-    cmpq $AST_IDENT, AST_OFF_TYPE(%rbx)
-    jne .L_fcc_chk_arr
-    movq AST_OFF_NAME_PTR(%rbx), %rdi
-    movq AST_OFF_NAME_LEN(%rbx), %rsi
-    call chk_get_var_type
-    cmpq $6, %rax            # TYPE_STR_ARR
-    jne .L_fcc_eval
-    movq %r14, %rdi
-    call var_mark_str
-    jmp .L_fcc_eval
-.L_fcc_chk_arr:
-    cmpq $AST_ARRAY, AST_OFF_TYPE(%rbx)
-    jne .L_fcc_eval
-    movq AST_OFF_CHILD_PTR(%rbx), %rax
-    testq %rax, %rax
-    jz .L_fcc_eval
-    cmpq $AST_STRING, AST_OFF_TYPE(%rax)
-    jne .L_fcc_eval
-    movq %r14, %rdi
-    call var_mark_str
 .L_fcc_eval:
     call var_alloc_anon
     pushq %rax               # arr_off [0(%rsp)]
@@ -2948,7 +2942,9 @@ var_get_or_alloc:
     ret
 
 var_mark_str:
-    # %rdi = stack offset
+    movq $1, %rdx
+var_set_string_flag:
+    # Each new binding must clear stale metadata from a disjoint lexical scope.
     xorq %rcx, %rcx
 .L_vms_loop:
     cmpq var_count(%rip), %rcx
@@ -2957,7 +2953,7 @@ var_mark_str:
     cmpq %rdi, (%rax, %rcx, 8)
     jne .L_vms_next
     leaq var_is_str(%rip), %rax
-    movq $1, (%rax, %rcx, 8)
+    movq %rdx, (%rax, %rcx, 8)
     ret
 .L_vms_next:
     incq %rcx
@@ -3062,6 +3058,8 @@ fn_check_leaf:
     testq %r12, %r12
     jz .L_fcl_done
     movq AST_OFF_TYPE(%r12), %rax
+    cmpq $AST_REGION, %rax
+    je .L_fcl_not_leaf
     cmpq $AST_CALL, %rax
     je .L_fcl_not_leaf
     cmpq $AST_ARRAY, %rax
@@ -3106,6 +3104,8 @@ fn_prescan_stmts:
     cmpq $AST_WHILE, %rax
     je .L_fps_while
     cmpq $AST_INTENT, %rax
+    je .L_fps_child
+    cmpq $AST_REGION, %rax
     je .L_fps_child
     cmpq $AST_BLOCK, %rax
     je .L_fps_child
@@ -3650,6 +3650,12 @@ expr_is_str:
     testq %rdi, %rdi
     jz .L_eis_no
     movq AST_OFF_TYPE(%rdi), %rax
+    cmpq $AST_INDEX, %rax
+    jne .L_eis_scalar
+    cmpq $2, AST_OFF_VAL(%rdi)
+    je .L_eis_yes
+    jmp .L_eis_no
+.L_eis_scalar:
     cmpq $AST_STRING, %rax
     je .L_eis_yes
     cmpq $AST_IDENT, %rax
@@ -4116,6 +4122,8 @@ insn_mul:             .ascii "    imulq %rcx, %rax\n"
 insn_mul_len = . - insn_mul
 region_begin: .ascii "    call axiom_rt_save\n    pushq %rax\n"
 region_begin_len = . - region_begin
+explicit_end: .ascii "    popq %rdi\n    call axiom_rt_restore\n"
+explicit_end_len = . - explicit_end
 region_end: .ascii "    popq %rdi\n    cmpq $0, axiom_unjoined(%rip)\n    jne 1f\n    call axiom_rt_restore\n1:\n"
 region_end_len = . - region_end
 lazy_and: .ascii "    testq %rax, %rax\n    jz .L_lazy_"

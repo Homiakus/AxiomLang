@@ -45,6 +45,8 @@ msg_err_Syscall: .ascii "capability denied: Syscall"
 msg_err_Network: .ascii "capability denied: Network"
 msg_err_Time: .ascii "capability denied: Time"
 msg_err_Thread: .ascii "capability denied: Thread"
+msg_err_region: .ascii "region may let data escape or transfer control"
+msg_err_region_len = . - msg_err_region
 msg_err_cap:       .ascii "capability denied: IO"
 msg_err_type:      .ascii "type mismatch"
 msg_err_mem:       .ascii "capability denied: Memory"
@@ -418,6 +420,12 @@ fail_compile:
     jne 1f
     leaq msg_err_Thread(%rip), %rsi
     movq $25, %rdx
+    jmp .L_fc_reason
+1:
+    cmpq $12, %rax
+    jne 1f
+    leaq msg_err_region(%rip), %rsi
+    movq $msg_err_region_len, %rdx
     jmp .L_fc_reason
 1:
     leaq msg_err_syntax(%rip), %rsi
