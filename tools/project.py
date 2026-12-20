@@ -104,7 +104,7 @@ def graph(root, origins=None):
 
 def main():
     parser = argparse.ArgumentParser(prog="axpm")
-    parser.add_argument("command", choices=["diff", "contracts", "audit", "verify", "lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("command", choices=["prove", "diff", "contracts", "audit", "verify", "lock", "tree", "check", "build", "run", "test"])
     parser.add_argument("--locked", action="store_true")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--policy", type=Path)
@@ -117,12 +117,12 @@ def main():
 
     if args.json and args.command != 'verify':
         parser.error('--json is for verify, audit and contracts already emit JSON')
-    if args.contracts and args.command not in ('contracts', 'verify', 'diff'):
-        parser.error('--contracts requires contracts, verify or diff')
-    if args.command == 'contracts' and not args.contracts:
+    if args.contracts and args.command not in ('contracts', 'verify', 'diff', 'prove'):
+        parser.error('--contracts requires contracts, verify, diff or prove')
+    if args.command in ('contracts','prove') and not args.contracts:
         args.contracts = Path('contracts.toml')
-    if args.policy and args.command not in ('audit', 'verify', 'contracts'):
-        parser.error('--policy requires audit, contracts or verify')
+    if args.policy and args.command not in ('audit', 'verify', 'contracts', 'prove'):
+        parser.error('--policy requires audit, contracts, prove or verify')
     root = Path.cwd()
     origins = [] if args.command == 'diff' else None
     name, records, sources = graph(root, origins)
@@ -140,7 +140,7 @@ def main():
         return 0
     if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
         raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
-    if args.command in ('verify', 'audit', 'contracts', 'diff'):
+    if args.command in ('verify', 'audit', 'contracts', 'diff', 'prove'):
         library = COMPILER.parent / 'axpm_lib'
         sys.path.insert(0, str(library))
         sys.dont_write_bytecode = True
@@ -184,13 +184,16 @@ def main():
                 print(json.dumps(report, sort_keys=True, indent=2))
                 return {'PASS': 0, 'INVENTORY': 0, 'FAIL': 1, 'UNKNOWN': 2}[report['status']]
         if args.contracts:
-            from contract_check import check
+            if args.command == 'prove':
+                from symbolic import prove as check
+            else:
+                from contract_check import check
             result = check(source, args.contracts.read_bytes())
             result.update(project=name, locked=args.locked)
             evidence['contracts'] = result
             if args.policy:
                 result['policy_sha256'] = report['policy_sha256']
-            if args.command == 'contracts' or result['status'] != 'PASS':
+            if args.command in ('contracts','prove') or result['status'] != 'PASS':
                 if args.json:
                     return finish(result['status'], 1 if result['status'] == 'FAIL' else 2)
                 print(json.dumps(result, sort_keys=True, indent=2))
@@ -248,7 +251,9 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError, RecursionError, subprocess.SubprocessError) as err:
-        if sys.argv[1:2] == ['diff']:
+        if sys.argv[1:2] == ['prove']:
+            print(json.dumps(dict(format='axl.prove.v1', status='UNKNOWN', error=str(err))))
+        elif sys.argv[1:2] == ['diff']:
             print(json.dumps(dict(format='axl.diff.v1',status='UNKNOWN',error=str(err))))
         elif sys.argv[1:2] == ['verify'] and '--json' in sys.argv:
             print(json.dumps(dict(format='axl.verify.v1', status='UNKNOWN', error=str(err))))

@@ -63,7 +63,7 @@ def predicate(text, names):
     return build(tree.body, True)
 
 
-def prepare(ir, inventory, raw):
+def prepare(ir, inventory, raw, *, symbolic=False):
     data = tomllib.loads(raw.decode())
     if set(data) != {'functions'} or not isinstance(data['functions'], dict) or not data['functions']:
         raise ValueError('expected nonempty [functions.NAME] tables')
@@ -90,7 +90,7 @@ def prepare(ir, inventory, raw):
                 raise ValueError(f'{name}.{param}: expected inclusive i64 interval')
             ranges.append(range(pair[0], pair[1]+1))
         count += math.prod(r.stop-r.start for r in ranges)
-        if count > MAX_CASES:
+        if not symbolic and count > MAX_CASES:
             raise ValueError(f'domain exceeds {MAX_CASES} cases')
         checks = {}
         for kind in ('requires','ensures','invariant'):

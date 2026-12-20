@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "packages": [
+    {
+      "dependencies": [],
+      "manifest": "6003417ac8492bdae1ff9671c1fb81996b196673ba4753cbdea3a20ce78e1df9",
+      "name": "prove",
+      "version": "1"
+    }
+  ]
+}

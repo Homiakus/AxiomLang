@@ -1,0 +1,13 @@
+[functions.clamp]
+requires = ["low <= high"]
+ensures = [
+    "low <= result and result <= high",
+    "x >= low or result == low",
+    "x <= high or result == high",
+    "x < low or x > high or result == x"
+]
+
+[functions.clamp.domain]
+x = [-9223372036854775808, 9223372036854775807]
+low = [-9223372036854775808, 9223372036854775807]
+high = [-9223372036854775808, 9223372036854775807]

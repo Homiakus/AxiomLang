@@ -8,6 +8,7 @@
 Проверка эффектов до запуска — [axpm audit и политики функций](docs/effect-audit.md). [Оценка зрелости и план развития](docs/maturity.md).
 [Контракты функций и контрпримеры](docs/contracts.md) — `axpm contracts --locked` для [демонстрационного проекта](examples/contracts).
 [Сравнение версий](docs/revision-diff.md) — `axpm diff --baseline ../base --locked` проверяет результаты и расширение полномочий.
+[Символьная проверка контрактов](docs/symbolic.md) — `axpm prove --locked` с Z3 для [примера clamp](examples/prove) на полном диапазоне int64.
 
 ## Проверяемые возможности
 

@@ -1,0 +1,4 @@
+[package]
+name = "prove"
+version = "1"
+entry = "main.axl"

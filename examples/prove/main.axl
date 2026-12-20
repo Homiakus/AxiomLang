@@ -1,0 +1,9 @@
+require [IO]
+
+fn clamp(x: int, low: int, high: int) -> int {
+    if x < low { return low }
+    if x > high { return high }
+    return x
+}
+
+fn main() { println(clamp(42, 0, 10)) }
