@@ -1,0 +1,6 @@
+require [IO]
+
+fn score(x: int) -> int { return x * 2 }
+fn report(x: int) { println(x) }
+fn execute() { report(score(21)) }
+fn main() { execute() }

@@ -98,10 +98,13 @@ def graph(root):
 
 def main():
     parser = argparse.ArgumentParser(prog="axpm")
-    parser.add_argument("command", choices=["verify", "lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("command", choices=["audit", "verify", "lock", "tree", "check", "build", "run", "test"])
     parser.add_argument("--locked", action="store_true")
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--policy", type=Path)
     args = parser.parse_args()
+    if args.policy and args.command not in ('audit', 'verify'):
+        parser.error('--policy requires audit or verify')
     root = Path.cwd()
     name, records, sources = graph(root)
     lock = root / "axiom.lock"
@@ -118,12 +121,20 @@ def main():
         return 0
     if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
         raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
-    if args.command == 'verify':
+    if args.command in ('verify', 'audit'):
         library = COMPILER.parent / 'axpm_lib'
         sys.path.insert(0, str(library))
         sys.dont_write_bytecode = True
+        source = "\n".join(sources)
+        if args.command == 'audit' or args.policy:
+            from effect_audit import audit
+            report = audit(source, args.policy.read_bytes() if args.policy else None)
+            report.update(project=name, locked=args.locked)
+            if args.command == 'audit' or report['status'] != 'PASS':
+                print(json.dumps(report, sort_keys=True, indent=2))
+                return {'PASS': 0, 'INVENTORY': 0, 'FAIL': 1, 'UNKNOWN': 2}[report['status']]
         from mir import compare
-        status, output = compare("\n".join(sources), COMPILER, library/'bootrt.o')
+        status, output = compare(source, COMPILER, library/'bootrt.o')
         print(f'{name}: four executions agree, exit {status}, stdout {len(output)} bytes')
         return status
     units = [(name, sources[-1])]
@@ -160,5 +171,8 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as err:
-        print(f"axpm: {err}", file=sys.stderr)
+        if sys.argv[1:2] == ['audit']:
+            print(json.dumps(dict(format='axl.effects.v1', status='UNKNOWN', error=str(err))))
+        else:
+            print(f"axpm: {err}", file=sys.stderr)
         sys.exit(2)

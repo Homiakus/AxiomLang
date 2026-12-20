@@ -36,7 +36,7 @@ build-axpm: scalar-runtime
 	ld -o $(AXPM) build/axpm.o
 	cp tools/project.py $(BIN_DIR)/project.py
 	mkdir -p $(BIN_DIR)/axpm_lib
-	cp tools/mir.py tools/typed_ir.py tools/contracts.py build/bootrt.o $(BIN_DIR)/axpm_lib/
+	cp tools/effect_audit.py tools/mir.py tools/typed_ir.py tools/contracts.py build/bootrt.o $(BIN_DIR)/axpm_lib/
 	@echo "==> $(AXPM) built successfully."
 
 build-lsp:
@@ -173,6 +173,7 @@ verify: build-stage1 build-axpm build-lsp scalar-runtime
 	python3 -B tools/contracts.py --check
 	python3 tests/verify.py
 	python3 -B tests/effects.py
+	python3 -B tests/effect_audit.py
 	python3 -B tests/projects.py
 	python3 -B tests/differential.py
 	python3 -B tests/typed.py

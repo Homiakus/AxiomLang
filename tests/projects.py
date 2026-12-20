@@ -1,6 +1,7 @@
 """Check local diamond resolution, lock drift, test discovery and install layout."""
 from tempfile import TemporaryDirectory
 from pathlib import Path
+import json
 from verify import ROOT, equal, run
 
 
@@ -32,6 +33,11 @@ with TemporaryDirectory() as tmp:
     equal(before, (app / 'axiom.lock').read_bytes())
     equal(axpm('tree').count(b'common 1 ->'), 1)
     axpm('check', '--locked')
+    (app/'rules.toml').write_text('allow=["IO"]\n[functions]\nbase=[]')
+    report = json.loads(axpm('audit', '--locked', '--policy', 'rules.toml'))
+    equal(report['status'], 'PASS')
+    equal(report['functions']['base']['effects'], [])
+    equal(report['functions']['main']['effects'], ['IO'])
     equal(b'four executions agree, exit 0' in axpm('verify', '--locked'), True)
     equal(b'four executions agree' in axpm('verify'), True)
     axpm('build', '--locked')

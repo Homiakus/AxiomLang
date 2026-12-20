@@ -1,0 +1,4 @@
+allow = ["IO"]
+
+[functions]
+execute = []

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "packages": [
+    {
+      "dependencies": [],
+      "manifest": "2b864fe896a3e0386447e84fb9c793ac64da78fe794191d51fee58841c2dc7e3",
+      "name": "effect_policy",
+      "version": "1"
+    }
+  ]
+}

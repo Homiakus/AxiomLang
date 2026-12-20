@@ -1,0 +1,4 @@
+[package]
+name = "effect_policy"
+version = "1"
+entry = "main.axl"

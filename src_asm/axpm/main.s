@@ -17,7 +17,8 @@ axpm_usage:
     .ascii "   axpm lock | tree | check   - Local dependency graph (Python 3.11+)\n"
     .ascii "   axpm build|run|test --locked   - Verify axiom.lock before building\n"
     .ascii "   axpm test --all             - Discover tests/**/*.axl\n"
-    .ascii "   axpm verify [--locked]     - Execute and compare both MIR and native builds\n"
+    .ascii "   axpm audit [--locked] [--policy FILE] - Static MIR effects in JSON\n"
+    .ascii "   axpm verify [--locked] [--policy FILE]     - Execute and compare both MIR and native builds\n"
 axpm_usage_len = . - axpm_usage
 
 python_bin: .asciz "/usr/bin/python3"
@@ -25,6 +26,7 @@ isolated: .asciz "-I"
 project_name: .asciz "project.py"
 cmd_lock: .asciz "lock"
 cmd_check: .asciz "check"
+cmd_audit: .asciz "audit"
 cmd_verify: .asciz "verify"
 cmd_tree: .asciz "tree"
 str_cmd_init:  .asciz "init"
@@ -124,6 +126,19 @@ _start:
     leaq compiler_name(%rip), %rsi
     movq $9, %rcx
     rep movsb
+    # Keep machine-readable project reports free of banner text.
+    cmpq $2, %r12
+    jl .L_banner
+    movq 8(%r13), %rdi
+    leaq cmd_audit(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+    leaq cmd_verify(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+.L_banner:
     # Print Header Banner
     movq $SYS_WRITE, %rax
     movq $STDOUT_FILENO, %rdi
@@ -149,10 +164,6 @@ _start:
     testl %eax, %eax
     jz handle_project
     leaq cmd_lock(%rip), %rsi
-    call strcmp
-    testl %eax, %eax
-    jz handle_project
-    leaq cmd_verify(%rip), %rsi
     call strcmp
     testl %eax, %eax
     jz handle_project
