@@ -379,6 +379,20 @@ codegen_toplevel_stmts:
     pushq %r12
     movq %rdi, %r12
 
+    # Register all layouts before emitting any executable statement.
+    pushq %r12
+.L_layout_scan:
+    testq %r12, %r12
+    jz .L_layout_done
+    cmpq $AST_STRUCT, AST_OFF_TYPE(%r12)
+    jne .L_layout_next
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call register_struct_fields
+.L_layout_next:
+    movq AST_OFF_NEXT_PTR(%r12), %r12
+    jmp .L_layout_scan
+.L_layout_done:
+    popq %r12
 .L_cts_loop:
     testq %r12, %r12
     jz .L_cts_done
@@ -395,7 +409,7 @@ codegen_toplevel_stmts:
     cmpq $AST_ACTOR, %rax
     je .L_cts_next
     cmpq $AST_STRUCT, %rax
-    je .L_cts_struct
+    je .L_cts_next
 
     movq %r12, %rdi
     call codegen_stmt
@@ -414,11 +428,6 @@ codegen_toplevel_stmts:
     leaq insn_cap_max_suf(%rip), %rsi
     movq $insn_cap_max_suf_len, %rcx
     call append_to_output
-    jmp .L_cts_next
-
-.L_cts_struct:
-    movq AST_OFF_CHILD_PTR(%r12), %rdi
-    call register_struct_fields
     jmp .L_cts_next
 
 .L_cts_intent:

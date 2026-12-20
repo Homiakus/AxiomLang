@@ -96,3 +96,38 @@ equal(compare('''fn main() {
     for v in a { println(f64_to_str(v)) }
 }''', BIN/'axlc'), (0,b'2.000000\n2\n2.000000\n4.000000\n'))
 print('Native array and range checks passed')
+
+equal(compare((ROOT/'examples/23_record_arrays.axl').read_text(), BIN/'axlc'),
+      (0, b'B\n2.000000\n'))
+
+records = 'struct Point { x: int, y: int } struct Label { title: str } '
+setup = 'let mut p = {x: 1, y: 2} let l = {title: "A"} '
+bad_records = [
+    'struct P { x: int, x: int } fn main() {}',
+    'struct P { x: int } struct P { y: int } fn main() {}',
+    'struct P { x: int } struct Q { x: str } fn main() {}',
+    'struct P { x: invalid } fn main() {}',
+]
+for body in [
+    'let q = {x: 1}', 'let q = {y: 1, x: 2}', 'let q = {x: 1, x: 2}',
+    'let q = {x: 1, y: 2, title: "A"}', 'let q = {x: "bad", y: 2}',
+    'let q = {missing: 1}', 'p = l', 'p.x = "bad"', 'p.title = "bad"',
+    'println(p.title)', 'println(p.missing)', 'println(len(p))',
+    'let a = [p, l]', 'let mut a = [p] a[0] = l',
+    'for v in [p] { println(v.title) }', 'println(f64_to_str(p.x))',
+]:
+    bad_records.append(records + 'fn main() { ' + setup + body + ' }')
+with TemporaryDirectory() as folder:
+    path = Path(folder)/'record.axl'
+    app = Path(folder)/'app'
+    for source in bad_records:
+        path.write_text(source)
+        result = subprocess.run([BIN/'axlc',path,'-o',app],capture_output=True,timeout=5)
+        if result.returncode != 2 or b'type mismatch' not in result.stderr or app.exists():
+            raise AssertionError((source,result))
+        try:
+            Lower(source).parse()
+        except ValueError:
+            continue
+        raise AssertionError(source)
+print(f'Native and MIR record rejection checks passed ({len(bad_records)})')

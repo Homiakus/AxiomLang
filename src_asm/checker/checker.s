@@ -6,7 +6,7 @@
 .equ TYPE_INT,     1
 .equ TYPE_STR,     2
 .equ TYPE_ARR,     3
-.equ TYPE_STRUCT,  4
+.equ RECORD_BASE, 256  # even IDs are records, odd IDs their arrays
 .equ TYPE_STR_ARR, 6
 
 .section .data
@@ -16,9 +16,15 @@
 # 7 and 8 are reserved for builtin argument classes.
 .equ TYPE_INT_ARR, 9
 .equ TYPE_F64_ARR, 10
-.equ TYPE_STRUCT_ARR, 11
+
 
 .section .bss
+# Keep in sync with register_struct_fields in compiler.s
+record_nodes: .skip 512 * 8
+field_nodes: .skip 512 * 8
+field_owners: .skip 512 * 8
+record_count: .quad 0
+field_count: .quad 0
 chk_effects: .quad 0
 .align 8
 .global chk_err_code, chk_err_line
@@ -69,6 +75,11 @@ checker_verify_program:
     movq $0, chk_fn_cnt(%rip)
     movq $0, chk_var_cnt(%rip)
 
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call collect_records
+    testq %rax, %rax
+    jnz .L_chk_fail
+
     # Pass 1: Collect all fn names and require [...] capabilities
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_collect_top
@@ -85,6 +96,114 @@ checker_verify_program:
     movq $1, %rax
     popq %r12
     leave
+    ret
+
+# Find a named node from %rdi in table %r9 of length %r10.
+# Return index in %r11, matching node or zero in %rax.
+lookup_node:
+    movq AST_OFF_NAME_LEN(%rdi), %rsi
+    movq AST_OFF_NAME_PTR(%rdi), %rdi
+    xorq %r11, %r11
+.L_lookup_loop:
+    cmpq %r10, %r11
+    jae .L_lookup_none
+    movq (%r9,%r11,8), %rax
+    movq AST_OFF_NAME_PTR(%rax), %rdx
+    movq AST_OFF_NAME_LEN(%rax), %rcx
+    call chk_slice_eq
+    testq %rax, %rax
+    jnz .L_lookup_hit
+    incq %r11
+    jmp .L_lookup_loop
+.L_lookup_hit:
+    movq (%r9,%r11,8), %rax
+    ret
+.L_lookup_none:
+    xorq %rax, %rax
+    ret
+
+lookup_field:
+    leaq field_nodes(%rip), %r9
+    movq field_count(%rip), %r10
+    jmp lookup_node
+
+collect_records:
+    pushq %r12
+    pushq %r13
+    movq %rdi, %r12
+    movq $0, record_count(%rip)
+    movq $0, field_count(%rip)
+.L_record_loop:
+    testq %r12, %r12
+    jz .L_records_ok
+    cmpq $AST_STRUCT, AST_OFF_TYPE(%r12)
+    jne .L_record_next
+    cmpq $0, AST_OFF_NAME_LEN(%r12)
+    je .L_record_bad
+    movq %r12, %rdi
+    leaq record_nodes(%rip), %r9
+    movq record_count(%rip), %r10
+    cmpq $512, %r10
+    jae .L_record_bad
+    call lookup_node
+    testq %rax, %rax
+    jnz .L_record_bad
+    movq %r12, (%r9,%r10,8)
+    incq record_count(%rip)
+    movq AST_OFF_CHILD_PTR(%r12), %r13
+    testq %r13, %r13
+    jz .L_record_bad
+.L_register_field:
+    cmpq $0, AST_OFF_VAL(%r13)
+    je .L_record_bad
+    cmpq $255, AST_OFF_VAL(%r13)
+    je .L_record_bad
+    movq %r13, %rdi
+    call lookup_field
+    testq %rax, %rax
+    jnz .L_record_bad
+    cmpq $512, %r10
+    jae .L_record_bad
+    movq %r13, (%r9,%r10,8)
+    movq record_count(%rip), %rax
+    leaq RECORD_BASE-2(,%rax,2), %rax
+    movq %rax, field_owners(,%r10,8)
+    incq field_count(%rip)
+    movq AST_OFF_NEXT_PTR(%r13), %r13
+    testq %r13, %r13
+    jnz .L_register_field
+.L_record_next:
+    movq AST_OFF_NEXT_PTR(%r12), %r12
+    jmp .L_record_loop
+.L_record_bad:
+    movq AST_OFF_LINE(%r12), %rax
+    movq %rax, chk_err_line(%rip)
+    movq $6, chk_err_code(%rip)
+    movq $1, %rax
+    jmp .L_records_done
+.L_records_ok:
+    xorq %rax, %rax
+.L_records_done:
+    popq %r13
+    popq %r12
+    ret
+
+# %rax receiver type, %rdi field node. Resolve reads and writes identically.
+checked_field:
+    pushq %rax
+    call lookup_field
+    popq %rdx
+    testq %rax, %rax
+    jz .L_field_bad
+    testq %rdx, %rdx
+    jz .L_field_ok
+    cmpq field_owners(,%r11,8), %rdx
+    jne .L_field_bad
+.L_field_ok:
+    movq AST_OFF_VAL(%rax), %rax
+    ret
+.L_field_bad:
+    xorq %rax, %rax
     ret
 
 checker_collect_top:
@@ -223,7 +342,9 @@ checker_check_node:
     cmpq $AST_ARRAY, %rax
     je .L_cn_array
     cmpq $AST_STRUCT_LIT, %rax
-    je .L_cn_alloc_chk
+    je .L_check_literal
+    cmpq $AST_FIELD, %rax
+    je .L_check_field
     cmpq $AST_UNARY, %rax
     je .L_cn_unary
     cmpq $AST_EXPR_BIN, %rax
@@ -239,6 +360,56 @@ checker_check_node:
     popq %r12
     leave
     ret
+
+.L_check_field:
+    cmpq $0, AST_OFF_CHILD_PTR(%r12)
+    je .L_cn_actor_skip  # assignment target checked by its parent
+    movq %r12, %rdi
+    call checker_infer_type
+    testq %rax, %rax
+    jz .L_cn_err_type
+    jmp .L_cn_children
+
+.L_check_literal:
+    movq %r12, %rdi
+    call checker_infer_type
+    testq %rax, %rax
+    jz .L_cn_err_type
+    subq $RECORD_BASE, %rax
+    shrq $1, %rax
+    movq record_nodes(,%rax,8), %rax
+    movq AST_OFF_CHILD_PTR(%rax), %r13
+    movq AST_OFF_CHILD_PTR(%r12), %r9
+.L_check_members:
+    testq %r9, %r9
+    jz .L_check_end
+    testq %r13, %r13
+    jz .L_cn_err_type
+    movq AST_OFF_NAME_PTR(%r9), %rdi
+    movq AST_OFF_NAME_LEN(%r9), %rsi
+    movq AST_OFF_NAME_PTR(%r13), %rdx
+    movq AST_OFF_NAME_LEN(%r13), %rcx
+    call chk_slice_eq
+    testq %rax, %rax
+    jz .L_cn_err_type
+    movq AST_OFF_CHILD_PTR(%r9), %rdi
+    testq %rdi, %rdi
+    jz .L_cn_err_type
+    pushq %r9
+    call checker_infer_type
+    popq %r9
+    testq %rax, %rax
+    jz .L_member_next
+    cmpq AST_OFF_VAL(%r13), %rax
+    jne .L_cn_err_type
+.L_member_next:
+    movq AST_OFF_NEXT_PTR(%r9), %r9
+    movq AST_OFF_NEXT_PTR(%r13), %r13
+    jmp .L_check_members
+.L_check_end:
+    testq %r13, %r13
+    jnz .L_cn_err_type
+    jmp .L_cn_alloc_chk
 
 .L_cn_array:
     cmpq $0, chk_deny_mem(%rip)
@@ -447,7 +618,13 @@ checker_check_node:
     testq %rcx, %rcx
     jz .L_assign_plain
     cmpq $AST_INDEX, AST_OFF_TYPE(%rcx)
-    jne .L_cn_children
+    je .L_assign_index
+    movq %rcx, %rdi
+    call checked_field
+    testq %rax, %rax
+    jz .L_cn_err_type
+    jmp .L_assign_plain
+.L_assign_index:
     call chk_collection_element
     testq %rax, %rax
     js .L_cn_err_type
@@ -484,6 +661,13 @@ checker_check_node:
 # Decode a collection in %rax. Unknown parameters stay unconstrained.
 # This routine is also called by inference outside a checker frame.
 chk_collection_element:
+    cmpq $RECORD_BASE, %rax
+    jb .L_scalar_collection
+    testq $1, %rax
+    jnz chk_element_type
+    movq $-1, %rax
+    ret
+.L_scalar_collection:
     testq %rax, %rax
     jz .L_cit_unk
     cmpq $TYPE_ARR, %rax
@@ -497,8 +681,13 @@ chk_element_type:
     je .L_cit_str
     cmpq $TYPE_INT_ARR, %rax
     je .L_cit_int
-    cmpq $TYPE_STRUCT_ARR, %rax
-    je .L_cit_struct
+    cmpq $RECORD_BASE, %rax
+    jb .L_float_array
+    testq $1, %rax
+    jz .L_cit_unk
+    decq %rax
+    ret
+.L_float_array:
     cmpq $TYPE_F64_ARR, %rax
     jne .L_cit_unk
     movq $TYPE_F64, %rax
@@ -593,10 +782,18 @@ lookup_builtin:
     je .L_sized
     cmpb $8, %cl
     je .L_printable
+    cmpq $RECORD_BASE, %rax
+    jae .L_cn_err_type
     cmpb %cl, %al
     jne .L_cn_err_type
     jmp .L_arg_next
 .L_sized:
+    cmpq $RECORD_BASE, %rax
+    jb .L_scalar_size
+    testq $1, %rax
+    jz .L_cn_err_type
+    jmp .L_arg_next
+.L_scalar_size:
     cmpq $TYPE_STR, %rax
     je .L_arg_next
     cmpq $TYPE_ARR, %rax
@@ -805,6 +1002,14 @@ checker_infer_type:
     call checker_infer_type
     jmp chk_element_type
 .L_cit_scalar:
+    cmpq $AST_FIELD, %rax
+    jne .L_not_field
+    pushq %rdi
+    movq AST_OFF_CHILD_PTR(%rdi), %rdi
+    call checker_infer_type
+    popq %rdi
+    jmp checked_field
+.L_not_field:
     cmpq $AST_INT, %rax
     je .L_cit_int
     cmpq $AST_EXPR_BIN, %rax
@@ -992,9 +1197,11 @@ chk_get_fn_params:
     movq $TYPE_F64_ARR, %rdx
     cmpq $TYPE_F64, %rax
     je .L_array_result
-    movq $TYPE_STRUCT_ARR, %rdx
-    cmpq $TYPE_STRUCT, %rax
-    jne .L_cit_arr_plain
+    cmpq $RECORD_BASE, %rax
+    jb .L_cit_arr_plain
+    testq $1, %rax
+    jnz .L_cit_arr_plain
+    leaq 1(%rax), %rdx
 .L_array_result:
     movq %rdx, %rax
     ret
@@ -1002,7 +1209,13 @@ chk_get_fn_params:
     movq $TYPE_ARR, %rax
     ret
 .L_cit_struct:
-    movq $TYPE_STRUCT, %rax
+    movq AST_OFF_CHILD_PTR(%rdi), %rdi
+    testq %rdi, %rdi
+    jz .L_cit_unk
+    call lookup_field
+    testq %rax, %rax
+    jz .L_cit_unk
+    movq field_owners(,%r11,8), %rax
     ret
 .L_cit_ident:
     movq AST_OFF_NAME_LEN(%rdi), %rsi

@@ -751,24 +751,9 @@ parse_param_list:
     call next_tok
     cmpq $TOK_IDENT, cur_tok_type(%rip)
     jne .L_ds_link
-    # Check if field type is "str" or "string" -> mark AST_OFF_VAL = 2
-    movq p_src_ptr(%rip), %rcx
-    addq cur_tok_start(%rip), %rcx
-    movq cur_tok_len(%rip), %rdx
-    cmpq $3, %rdx
-    je .L_ds_chk_str
-    cmpq $6, %rdx
-    jne .L_ds_type_next
-.L_ds_chk_str:
-    cmpb $'s', (%rcx)
-    jne .L_ds_type_next
-    cmpb $'t', 1(%rcx)
-    jne .L_ds_type_next
-    cmpb $'r', 2(%rcx)
-    jne .L_ds_type_next
+    call annotation_type
     movq (%rsp), %rcx
-    movq $2, AST_OFF_VAL(%rcx)
-.L_ds_type_next:
+    movq %rax, AST_OFF_VAL(%rcx)
     call next_tok
 .L_ds_link:
     popq %rax

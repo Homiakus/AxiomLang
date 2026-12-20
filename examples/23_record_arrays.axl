@@ -1,0 +1,9 @@
+struct Sample { label: str, value: f64 }
+fn main() {
+    let mut s = { label: "A", value: f64_from_int(4) }
+    s.value = f64_sqrt(s.value)
+    s.label = "B"
+    let items = [s]
+    println(items[0].label)
+    for item in items { println(f64_to_str(item.value)) }
+}

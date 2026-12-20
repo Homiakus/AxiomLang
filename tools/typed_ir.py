@@ -19,7 +19,9 @@ def infer(functions, constraints, structs):
     """Propagate finite type domains across back edges, forward calls and returns."""
     if TYPES.intersection(structs):
         raise ValueError('struct has a reserved type name')
-    kinds = TYPES.union(structs)
+    arrays = ARRAYS + tuple((name + '[]', name) for name in structs)
+    sized = [S, *(kind for kind, _ in arrays)]
+    kinds = TYPES.union(structs, sized)
     domains = defaultdict(lambda: kinds)
     relations = []
     watch = defaultdict(list)
@@ -66,7 +68,7 @@ def infer(functions, constraints, structs):
                     f['effects'].update(effects)
                     restrict(out,[result])
                     for arg, kind in zip(args[1:], params, strict=True):
-                        restrict(key(arg), [kind] if kind else [S, AI, AS, AF])
+                        restrict(key(arg), [kind] if kind else sized)
                 elif op == 'rebind':
                     unify(out, key(args[0]))
                     unify(out, key(args[1]))
@@ -78,10 +80,10 @@ def infer(functions, constraints, structs):
                 elif op == 'array':
                     f['effects'].add('Memory')
                     for item in args:
-                        relate((out, key(item)), ARRAYS)
+                        relate((out, key(item)), arrays)
                 elif op in ('get','set'):
                     restrict(key(args[1]),[I])
-                    relate((key(args[0]), out if op == 'get' else key(args[2])), ARRAYS)
+                    relate((key(args[0]), out if op == 'get' else key(args[2])), arrays)
                     if op == 'set':
                         restrict(out,[I])
                 elif op in ('+', '==', '!='):
