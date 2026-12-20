@@ -98,13 +98,21 @@ def graph(root):
 
 def main():
     parser = argparse.ArgumentParser(prog="axpm")
-    parser.add_argument("command", choices=["audit", "verify", "lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("command", choices=["contracts", "audit", "verify", "lock", "tree", "check", "build", "run", "test"])
     parser.add_argument("--locked", action="store_true")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--policy", type=Path)
+    parser.add_argument("--contracts", type=Path)
+    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    if args.policy and args.command not in ('audit', 'verify'):
-        parser.error('--policy requires audit or verify')
+    if args.json and args.command != 'verify':
+        parser.error('--json is for verify, audit and contracts already emit JSON')
+    if args.contracts and args.command not in ('contracts', 'verify'):
+        parser.error('--contracts requires contracts or verify')
+    if args.command == 'contracts' and not args.contracts:
+        args.contracts = Path('contracts.toml')
+    if args.policy and args.command not in ('audit', 'verify', 'contracts'):
+        parser.error('--policy requires audit, contracts or verify')
     root = Path.cwd()
     name, records, sources = graph(root)
     lock = root / "axiom.lock"
@@ -121,20 +129,60 @@ def main():
         return 0
     if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
         raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
-    if args.command in ('verify', 'audit'):
+    if args.command in ('verify', 'audit', 'contracts'):
         library = COMPILER.parent / 'axpm_lib'
         sys.path.insert(0, str(library))
         sys.dont_write_bytecode = True
         source = "\n".join(sources)
+        evidence = dict(format='axl.verify.v1', project=name, locked=args.locked,
+                        source_sha256=hashlib.sha256(source.encode()).hexdigest(),
+                        graph_sha256=hashlib.sha256(snapshot.encode()).hexdigest(),
+                        policy=None, contracts=None, executions={})
+
+        def finish(status, code):
+            evidence['status'] = status
+            print(json.dumps(evidence, sort_keys=True, indent=2))
+            return code
+
         if args.command == 'audit' or args.policy:
             from effect_audit import audit
             report = audit(source, args.policy.read_bytes() if args.policy else None)
             report.update(project=name, locked=args.locked)
+            evidence['policy'] = report
             if args.command == 'audit' or report['status'] != 'PASS':
+                if args.json:
+                    return finish(report['status'], 1 if report['status'] == 'FAIL' else 2)
                 print(json.dumps(report, sort_keys=True, indent=2))
                 return {'PASS': 0, 'INVENTORY': 0, 'FAIL': 1, 'UNKNOWN': 2}[report['status']]
-        from mir import compare
-        status, output = compare(source, COMPILER, library/'bootrt.o')
+        if args.contracts:
+            from contract_check import check
+            result = check(source, args.contracts.read_bytes())
+            result.update(project=name, locked=args.locked)
+            evidence['contracts'] = result
+            if args.policy:
+                result['policy_sha256'] = report['policy_sha256']
+            if args.command == 'contracts' or result['status'] != 'PASS':
+                if args.json:
+                    return finish(result['status'], 1 if result['status'] == 'FAIL' else 2)
+                print(json.dumps(result, sort_keys=True, indent=2))
+                return {'PASS': 0, 'FAIL': 1, 'UNKNOWN': 2}[result['status']]
+        from mir import compare, Divergence
+        try:
+            status, output = compare(source, COMPILER, library/'bootrt.o',
+                                     observations=evidence['executions'] if args.json else None)
+        except Divergence:
+            if not args.json:
+                raise
+            evidence['error'] = 'execution mismatch'
+            return finish('FAIL', 1)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as err:
+            if not args.json:
+                raise
+            evidence['error'] = str(err)
+            return finish('UNKNOWN', 2)
+        if args.json:
+            evidence['agree'] = True
+            return finish('PASS' if status == 0 else 'FAIL', status)
         print(f'{name}: four executions agree, exit {status}, stdout {len(output)} bytes')
         return status
     units = [(name, sources[-1])]
@@ -170,8 +218,12 @@ def main():
 if __name__ == '__main__':
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.SubprocessError) as err:
-        if sys.argv[1:2] == ['audit']:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError, RecursionError, subprocess.SubprocessError) as err:
+        if sys.argv[1:2] == ['verify'] and '--json' in sys.argv:
+            print(json.dumps(dict(format='axl.verify.v1', status='UNKNOWN', error=str(err))))
+        elif sys.argv[1:2] == ['contracts']:
+            print(json.dumps(dict(format='axl.contracts.v1', status='UNKNOWN', error=str(err))))
+        elif sys.argv[1:2] == ['audit']:
             print(json.dumps(dict(format='axl.effects.v1', status='UNKNOWN', error=str(err))))
         else:
             print(f"axpm: {err}", file=sys.stderr)

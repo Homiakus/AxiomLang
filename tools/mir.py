@@ -286,6 +286,7 @@ class Lower:
                 header = self.new(self.env)
                 self.jump(header)
                 self.enter(header)
+                self.block['while_header'] = True
                 cond = self.expr()
                 work, done = self.new(self.env), self.new(self.env)
                 self.block['term'] = ['branch', cond, self.edge(work), self.edge(done)]
@@ -462,6 +463,9 @@ class Machine:
         self.remaining = budget
         self.output = []
 
+    def loop(self, name, block, regs):
+        """Hook for invariant checks before evaluating a while condition."""
+
     def call(self, name, args):
         blocks = self.functions[name]['blocks']
         index, values = 0, args
@@ -472,6 +476,8 @@ class Machine:
             self.remaining -= 1 + len(block['code'])
             if self.remaining < 0:
                 raise ValueError('MIR execution budget exceeded')
+            if block.get('while_header'):
+                self.loop(name, block, regs)
             for dest, op, *a in block['code']:
                 if op == 'const':
                     v = a[0]
@@ -688,7 +694,19 @@ def link(ir, target, runtime):
         subprocess.run(['ld', '-o', target, runtime, obj], check=True, timeout=10)
 
 
-def compare(source, compiler, runtime='build/bootrt.o'):
+class Divergence(ValueError):
+    pass
+
+
+def compare(source, compiler, runtime='build/bootrt.o', *, observations=None):
+    def observe(engine, outcome):
+        if observations is not None:
+            import hashlib
+            status, stdout = outcome
+            observations[engine] = dict(exit=status, stdout_bytes=len(stdout),
+                                        stdout_sha256=hashlib.sha256(stdout).hexdigest())
+        return outcome
+
     ir = Lower(source).parse()
     # Differential mode must share inputs across engines. A real process can
     # observe its filename and host files, while the VM has an explicit fixture.
@@ -697,22 +715,22 @@ def compare(source, compiler, runtime='build/bootrt.o'):
             for row in b['code']:
                 if row[1] == 'builtin' and row[2] in ('arg','read_file'):
                     raise ValueError('file and argv input require a dedicated test fixture')
-    expected = Machine(ir).run()
+    expected = observe('mir', Machine(ir).run())
     optimized = optimize(ir)
-    if Machine(optimized).run() != expected:
-        raise ValueError('optimizer changed interpreter result')
+    if observe('optimized_mir', Machine(optimized).run()) != expected:
+        raise Divergence('optimizer changed interpreter result')
     with tempfile.TemporaryDirectory() as d:
         path = Path(d)/'unit.axl'
         exe = Path(d)/'unit'
         path.write_text(source)
         subprocess.run([compiler, path, '-o', exe], stdout=subprocess.DEVNULL, check=True, timeout=10)
         native = subprocess.run([exe], capture_output=True, timeout=10)
-        if (native.returncode, native.stdout) != expected:
-            raise ValueError(f'expected {expected}, got {(native.returncode, native.stdout)}')
+        if observe('axlc', (native.returncode, native.stdout)) != expected:
+            raise Divergence(f'expected {expected}, got {(native.returncode, native.stdout)}')
         link(optimized, exe, runtime)
         generated = subprocess.run([exe], capture_output=True, timeout=10)
-        if (generated.returncode, generated.stdout) != expected:
-            raise ValueError(f'optimized MIR expected {expected}, got {(generated.returncode, generated.stdout)}')
+        if observe('optimized_native', (generated.returncode, generated.stdout)) != expected:
+            raise Divergence(f'optimized MIR expected {expected}, got {(generated.returncode, generated.stdout)}')
     return expected
 
 

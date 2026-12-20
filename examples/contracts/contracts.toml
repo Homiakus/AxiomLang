@@ -1,0 +1,5 @@
+[functions.triangular]
+domain = { n = [-10, 100] }
+requires = ["n >= 0"]
+invariant = ["0 <= i and i <= n", "2 * sum == i * (i + 1)"]
+ensures = ["2 * result == n * (n + 1)"]

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "packages": [
+    {
+      "dependencies": [],
+      "manifest": "2951abcd48570458fe4888f38a57b91faf4c196f80c85f480231b399ba28ae5f",
+      "name": "contracts",
+      "version": "1"
+    }
+  ]
+}
