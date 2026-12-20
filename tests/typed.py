@@ -167,3 +167,44 @@ signatures = [
 ]
 reject_records('struct P { x: int } struct Q { y: int } ' + body for body in signatures)
 print(f'Named record signature checks passed ({len(signatures)} rejections)')
+
+equal(compare((ROOT/'examples/25_nested.axl').read_text(), BIN/'axlc'),
+      (0, b'Lab\n24\n4\n1\n2\n'))
+equal(compare('''fn main() {
+    let mut matrix = [[1,2],[3,4]]
+    matrix[0] = [5,6]
+    let mut row = matrix[1]
+    row[0] = 7
+    println(matrix[0][1] + matrix[1][0])
+    let names = [[["nested"]]]
+    println(names[0][0][0])
+    let values = [[f64_from_int(9)]]
+    println(f64_to_str(f64_sqrt(values[0][0])))
+}''', BIN/'axlc'), (0, b'13\nnested\n3.000000\n'))
+
+nested = [
+    'let a = {inner: {y: 1}}',
+    'let a = {inner: 1}',
+    'let mut a = {inner: {x: 1}} a.inner = {y: 2}',
+    'let a = {inner: {x: 1}} println(a.inner.y)',
+    'let a = [[1],["bad"]]',
+    'let a = [[1],[[2]]]',
+    'let a = [[{x: 1}],[{y: 1}]]',
+    'let mut a = [[1]] a[0] = ["bad"]',
+    'let a = [[1]] println(a[0][0][0])',
+    'let a = [[1]] println(len(a[0][0]))',
+    'let a = [[1]] for row in a { println(row) }',
+]
+prefix = 'struct Wrap {inner: P} struct P {x: int} struct Q {y: int} '
+reject_records(prefix + 'fn main() { ' + body + ' }' for body in nested)
+print(f'Nested aggregate checks passed ({len(nested)} rejections)')
+
+# Rank constraints must survive calls, including inconsistent recursive equations.
+equal(compare('fn cell(m) {return m[0][0]} fn main() {println(cell([[42]]))}',
+              BIN/'axlc'), (0, b'42\n'))
+try:
+    Lower('fn bad(x) {return bad([x])} fn main() {bad(1)}').parse()
+except ValueError as err:
+    equal('inconsistent array rank' in str(err), True)
+else:
+    raise AssertionError('infinite array rank accepted')

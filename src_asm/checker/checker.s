@@ -16,6 +16,8 @@
 # 7 and 8 are reserved for builtin argument classes.
 .equ TYPE_INT_ARR, 9
 .equ TYPE_F64_ARR, 10
+# Higher ranks retain the original rank-one type in the low word.
+.equ ARRAY_LEVEL, 65536
 
 
 .section .bss
@@ -156,8 +158,6 @@ collect_records:
     testq %r13, %r13
     jz .L_record_bad
 .L_register_field:
-    cmpq $0, AST_OFF_VAL(%r13)
-    je .L_record_bad
     cmpq $255, AST_OFF_VAL(%r13)
     je .L_record_bad
     movq %r13, %rdi
@@ -201,6 +201,17 @@ collect_records:
     movq AST_OFF_NEXT_PTR(%r12), %r12
     jmp .L_resolve_annotation
 .L_annotations_done:
+    # A field with no annotation is still zero after deferred resolution.
+    movq field_count(%rip), %rcx
+.L_validate_fields:
+    testq %rcx, %rcx
+    jz .L_fields_done
+    decq %rcx
+    movq field_nodes(,%rcx,8), %r12
+    cmpq $0, AST_OFF_VAL(%r12)
+    je .L_record_bad
+    jmp .L_validate_fields
+.L_fields_done:
     xorq %rax, %rax
 .L_records_done:
     popq %r13
@@ -691,6 +702,8 @@ checker_check_node:
 # Decode a collection in %rax. Unknown parameters stay unconstrained.
 # This routine is also called by inference outside a checker frame.
 chk_collection_element:
+    cmpq $ARRAY_LEVEL, %rax
+    jae chk_element_type
     cmpq $RECORD_BASE, %rax
     jb .L_scalar_collection
     testq $1, %rax
@@ -707,6 +720,11 @@ chk_collection_element:
     movq $-1, %rax
     ret
 chk_element_type:
+    cmpq $ARRAY_LEVEL, %rax
+    jb .L_rank_one
+    subq $ARRAY_LEVEL, %rax
+    ret
+.L_rank_one:
     cmpq $TYPE_STR_ARR, %rax
     je .L_cit_str
     cmpq $TYPE_INT_ARR, %rax
@@ -818,6 +836,8 @@ lookup_builtin:
     jne .L_cn_err_type
     jmp .L_arg_next
 .L_sized:
+    cmpq $ARRAY_LEVEL, %rax
+    jae .L_arg_next
     cmpq $RECORD_BASE, %rax
     jb .L_scalar_size
     testq $1, %rax
@@ -1232,11 +1252,16 @@ chk_get_fn_params:
     movq $TYPE_F64_ARR, %rdx
     cmpq $TYPE_F64, %rax
     je .L_array_result
+    cmpq $ARRAY_LEVEL, %rax
+    jae .L_nested_array
     cmpq $RECORD_BASE, %rax
-    jb .L_cit_arr_plain
+    jb .L_nested_array
     testq $1, %rax
-    jnz .L_cit_arr_plain
+    jnz .L_nested_array
     leaq 1(%rax), %rdx
+    jmp .L_array_result
+.L_nested_array:
+    leaq ARRAY_LEVEL(%rax), %rdx
 .L_array_result:
     movq %rdx, %rax
     ret

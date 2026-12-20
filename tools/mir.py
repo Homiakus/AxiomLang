@@ -55,11 +55,9 @@ class Lower:
         self.named_types = set()
         self.fields = {}
 
-    def annotation(self, *, scalar_only=False):
+    def annotation(self):
         kind = self.name()
         if kind not in ('int','str','string','f64'):
-            if scalar_only:
-                self.error(f'unsupported field type {kind}')
             self.named_types.add(kind)
             return kind
         return {'int':I,'str':S,'string':S,'f64':F}[kind]
@@ -126,7 +124,7 @@ class Lower:
             if field in self.fields:
                 self.error('ambiguous field name')
             self.need(':')
-            kind = self.annotation(scalar_only=True)
+            kind = self.annotation()
             self.fields[field] = (name, len(fields), kind)
             fields[field] = kind
             if not self.accept(','):

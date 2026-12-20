@@ -1,0 +1,17 @@
+require [Memory, IO]
+
+struct Station { name: str, reading: Reading }
+struct Reading { value: int }
+
+fn temperature(s: Station) -> int { return s.reading.value }
+
+fn main() {
+    let mut lab: Station = {name: "Lab", reading: {value: 20}}
+    lab.reading = {value: 24}
+    let grid = [[lab], [lab, lab]]
+    println(grid[1][0].name)
+    println(temperature(grid[0][0]))
+    let cube = [[[1,2]], [[3,4]]]
+    println(cube[1][0][1])
+    for row in grid { println(len(row)) }
+}

@@ -771,7 +771,8 @@ parse_param_list:
     call next_tok
     cmpq $TOK_IDENT, cur_tok_type(%rip)
     jne .L_ds_link
-    call annotation_type
+    movq (%rsp), %rdi
+    call parse_annotation
     movq (%rsp), %rcx
     movq %rax, AST_OFF_VAL(%rcx)
     call next_tok
