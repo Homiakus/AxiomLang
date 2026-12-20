@@ -18,6 +18,7 @@ axpm_usage:
     .ascii "   axpm build|run|test --locked   - Verify axiom.lock before building\n"
     .ascii "   axpm test --all             - Discover tests/**/*.axl\n"
     .ascii "   axpm audit [--locked] [--policy FILE] - Static MIR effects in JSON\n"
+    .ascii "   axpm diff --baseline DIR [--locked] [--contracts FILE] - Compare bounded results and effects\n"
     .ascii "   axpm contracts [--locked] [--contracts FILE] - Bounded MIR contract checks\n"
     .ascii "   axpm verify [--locked] [--policy FILE] [--contracts FILE] [--json] - Compare executions\n"
 axpm_usage_len = . - axpm_usage
@@ -27,6 +28,7 @@ isolated: .asciz "-I"
 project_name: .asciz "project.py"
 cmd_lock: .asciz "lock"
 cmd_check: .asciz "check"
+cmd_diff: .asciz "diff"
 cmd_contracts: .asciz "contracts"
 cmd_audit: .asciz "audit"
 cmd_verify: .asciz "verify"
@@ -132,6 +134,10 @@ _start:
     cmpq $2, %r12
     jl .L_banner
     movq 8(%r13), %rdi
+    leaq cmd_diff(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
     leaq cmd_contracts(%rip), %rsi
     call strcmp
     testl %eax, %eax

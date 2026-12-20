@@ -137,7 +137,7 @@ class CheckedMachine(Machine):
                                            if type(regs[i]) is int})
 
 
-def check(source, raw):
+def check(source, raw, *, observations=None):
     report = dict(format='axl.contracts.v1', status='UNKNOWN', mode='bounded-mir',
                   source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                   contracts_sha256=hashlib.sha256(raw).hexdigest(), functions={})
@@ -173,6 +173,8 @@ def check(source, raw):
                         raise ValueError(str(err)) from err
                 if values[0] != values[1]:
                     raise Violation(dict(function=name, kind='optimizer', results=values))
+                if observations is not None:
+                    observations[name, tuple(env.items())] = values[0]
                 stats['checked'] += 1
             stats['invariant_visits'] = machines[0].visits[name] - before
             if not stats['checked']:

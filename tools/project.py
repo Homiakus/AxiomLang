@@ -24,7 +24,7 @@ def inside(root, path):
     return p
 
 
-def expand(root, entry):
+def expand(root, entry, origins=None, package=None):
     """Flatten imports once, relative to the package root, retaining source order."""
     seen, active, lines = set(), set(), []
 
@@ -34,7 +34,7 @@ def expand(root, entry):
         if path in seen:
             return
         active.add(path)
-        for line in path.read_text(encoding="utf8").splitlines():
+        for number, line in enumerate(path.read_text(encoding="utf8").splitlines(), 1):
             match = IMPORT.fullmatch(line)
             if match:
                 visit(inside(root, match[1]))
@@ -42,14 +42,20 @@ def expand(root, entry):
                 raise ValueError(f"invalid import in {path}: {line}")
             else:
                 lines.append(line)
+                if origins is not None:
+                    origins.append(dict(package=package, file=str(path.relative_to(root)), line=number))
         active.remove(path)
         seen.add(path)
 
     visit(entry)
+    if origins is not None:
+        if not lines:
+            origins.append(None)
+        origins.append(None)  # separator inserted when joining package sources
     return "\n".join(lines) + "\n"
 
 
-def graph(root):
+def graph(root, origins=None):
     active, packages, names, sources, records = [], {}, {}, [], []
 
     def visit(folder):
@@ -76,7 +82,7 @@ def graph(root):
             child, release = visit((folder / spec['path']).resolve(strict=True))
             if child != alias or spec.get("version", release) != release:
                 raise ValueError(f"{alias}: name/version mismatch, found {child} {release}")
-        source = expand(folder, inside(folder, pkg["entry"]))
+        source = expand(folder, inside(folder, pkg["entry"]), origins, name)
         if folder != root:
             if re.search(r'(?m)^\s*fn\s+main\s*\(', source):
                 raise ValueError(f"{name}: dependency cannot define main")
@@ -98,23 +104,28 @@ def graph(root):
 
 def main():
     parser = argparse.ArgumentParser(prog="axpm")
-    parser.add_argument("command", choices=["contracts", "audit", "verify", "lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("command", choices=["diff", "contracts", "audit", "verify", "lock", "tree", "check", "build", "run", "test"])
     parser.add_argument("--locked", action="store_true")
     parser.add_argument("--all", action="store_true")
     parser.add_argument("--policy", type=Path)
     parser.add_argument("--contracts", type=Path)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
+    if (args.command == 'diff') != (args.baseline is not None):
+        parser.error('diff requires --baseline DIR')
+
     if args.json and args.command != 'verify':
         parser.error('--json is for verify, audit and contracts already emit JSON')
-    if args.contracts and args.command not in ('contracts', 'verify'):
-        parser.error('--contracts requires contracts or verify')
+    if args.contracts and args.command not in ('contracts', 'verify', 'diff'):
+        parser.error('--contracts requires contracts, verify or diff')
     if args.command == 'contracts' and not args.contracts:
         args.contracts = Path('contracts.toml')
     if args.policy and args.command not in ('audit', 'verify', 'contracts'):
         parser.error('--policy requires audit, contracts or verify')
     root = Path.cwd()
-    name, records, sources = graph(root)
+    origins = [] if args.command == 'diff' else None
+    name, records, sources = graph(root, origins)
     lock = root / "axiom.lock"
     snapshot = json.dumps(dict(format=1, packages=records), sort_keys=True, indent=2) + "\n"
     if args.command == "lock":
@@ -129,11 +140,29 @@ def main():
         return 0
     if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
         raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
-    if args.command in ('verify', 'audit', 'contracts'):
+    if args.command in ('verify', 'audit', 'contracts', 'diff'):
         library = COMPILER.parent / 'axpm_lib'
         sys.path.insert(0, str(library))
         sys.dont_write_bytecode = True
         source = "\n".join(sources)
+        if args.command == 'diff':
+            from revision_diff import compare_revisions
+            base = args.baseline.resolve(strict=True)
+            if base == root:
+                raise ValueError('expected a separate baseline directory')
+            old_name, old_records, old_sources = graph(base)
+            if name != old_name:
+                raise ValueError('project names differ')
+            old_snapshot = json.dumps(dict(format=1, packages=old_records), sort_keys=True, indent=2) + "\n"
+            if args.locked and (base/'axiom.lock').read_text() != old_snapshot:
+                raise ValueError('stale baseline axiom.lock')
+            spec = args.contracts or (base/'contracts.toml')
+            diff = compare_revisions("\n".join(old_sources), source, spec.read_bytes(), origins)
+            diff.update(project=name, locked=args.locked,
+                        baseline_graph_sha256=hashlib.sha256(old_snapshot.encode()).hexdigest(),
+                        candidate_graph_sha256=hashlib.sha256(snapshot.encode()).hexdigest())
+            print(json.dumps(diff, sort_keys=True, indent=2))
+            return {'PASS': 0, 'FAIL': 1, 'UNKNOWN': 2}[diff['status']]
         evidence = dict(format='axl.verify.v1', project=name, locked=args.locked,
                         source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                         graph_sha256=hashlib.sha256(snapshot.encode()).hexdigest(),
@@ -219,7 +248,9 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError, RecursionError, subprocess.SubprocessError) as err:
-        if sys.argv[1:2] == ['verify'] and '--json' in sys.argv:
+        if sys.argv[1:2] == ['diff']:
+            print(json.dumps(dict(format='axl.diff.v1',status='UNKNOWN',error=str(err))))
+        elif sys.argv[1:2] == ['verify'] and '--json' in sys.argv:
             print(json.dumps(dict(format='axl.verify.v1', status='UNKNOWN', error=str(err))))
         elif sys.argv[1:2] == ['contracts']:
             print(json.dumps(dict(format='axl.contracts.v1', status='UNKNOWN', error=str(err))))

@@ -49,6 +49,7 @@ class Lower:
         self.source = source
         self.pos = 0
         self.functions = {}
+        self.declarations = {}
         self.calls = []
         self.constraints = []
         self.structs = {}
@@ -206,6 +207,7 @@ class Lower:
                 continue
             self.need('fn')
             fn = self.name()
+            self.declarations[fn] = self.tokens[self.pos-1][1]
             if fn in self.functions or fn in BUILTINS or fn in ('print', 'println'):
                 self.error(f'duplicate or reserved function {fn}')
             self.need('(')

@@ -47,12 +47,21 @@ def direct(fn):
     return found
 
 
-def audit(source, policy=None):
+def audit(source, policy=None, *, baseline=None, origins=None):
     report = dict(format='axl.effects.v1', status='UNKNOWN',
                   source_sha256=hashlib.sha256(source.encode()).hexdigest(),
                   policy_sha256=hashlib.sha256(policy).hexdigest() if policy is not None else None)
     try:
-        ir = Lower(source).parse()
+        lower = Lower(source)
+        ir = lower.parse()
+        if origins is not None:
+            locations = {}
+            line, previous = 0, 0
+            for name, offset in lower.declarations.items():
+                line += source.count('\n', previous, offset)
+                locations[name] = origins[line]
+                previous = offset
+            report['locations'] = locations
         functions = ir['functions']
         rules = permissions(policy, functions)
         callers = {name: [] for name in functions}
@@ -84,15 +93,19 @@ def audit(source, policy=None):
                 raise ValueError(f'effect mismatch with MIR in {name}')
             inventory[name] = dict(direct=local[name], effects=sorted(actual),
                                    calls=functions[name]['calls'])
-            if not rules:
+            if baseline is not None:
+                allowed = set(baseline.get(name, {}).get('effects', []))
+            elif rules:
+                allowed = rules['*'] & rules.get(name, rules['*'])
+            else:
                 continue
-            for effect in sorted(actual - (rules['*'] & rules.get(name, rules['*']))):
+            for effect in sorted(actual - allowed):
                 path = [name]
                 while via[path[-1]][effect] is not None:
                     path.append(via[path[-1]][effect])
                 path.append(local[path[-1]][effect])
                 violations.append(dict(function=name, effect=effect, path=path))
-        status = 'INVENTORY' if not rules else ('FAIL' if violations else 'PASS')
+        status = 'INVENTORY' if not rules and baseline is None else ('FAIL' if violations else 'PASS')
         report.update(status=status, functions=inventory, violations=violations)
     except (ValueError, KeyError, TypeError, IndexError, RecursionError) as error:
         report['error'] = str(error)
