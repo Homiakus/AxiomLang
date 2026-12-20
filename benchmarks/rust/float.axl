@@ -1,0 +1,9 @@
+fn main() {
+    let n = to_int(arg(1))
+    let one = f64_from_int(1)
+    let mut x = one
+    for i in 0..n {
+        x = f64_add(x, f64_div(one, x))
+    }
+    println(f64_to_int(f64_mul(x, f64_from_int(1000000))))
+}

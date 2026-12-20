@@ -176,6 +176,11 @@ verify: build-stage1 build-axpm build-lsp scalar-runtime
 	python3 -B tests/projects.py
 	python3 -B tests/differential.py
 	python3 -B tests/typed.py
+	@if command -v rustc >/dev/null; then python3 -B benchmarks/rust/run.py; else echo "Rust comparison skipped (rustc unavailable)"; fi
+
+.PHONY: bench-rust
+bench-rust: build-asm
+	python3 -B benchmarks/rust/run.py
 
 .PHONY: mutation-test
 mutation-test: build-stage1
