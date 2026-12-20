@@ -117,17 +117,53 @@ for body in [
     'for v in [p] { println(v.title) }', 'println(f64_to_str(p.x))',
 ]:
     bad_records.append(records + 'fn main() { ' + setup + body + ' }')
-with TemporaryDirectory() as folder:
-    path = Path(folder)/'record.axl'
-    app = Path(folder)/'app'
-    for source in bad_records:
-        path.write_text(source)
-        result = subprocess.run([BIN/'axlc',path,'-o',app],capture_output=True,timeout=5)
-        if result.returncode != 2 or b'type mismatch' not in result.stderr or app.exists():
-            raise AssertionError((source,result))
-        try:
-            Lower(source).parse()
-        except ValueError:
-            continue
-        raise AssertionError(source)
+def reject_records(sources):
+    """Require both frontends to reject each program before producing an ELF."""
+    with TemporaryDirectory() as folder:
+        path = Path(folder)/'record.axl'
+        app = Path(folder)/'app'
+        for source in sources:
+            path.write_text(source)
+            result = subprocess.run([BIN/'axlc',path,'-o',app],capture_output=True,timeout=5)
+            if result.returncode != 2 or b'type mismatch' not in result.stderr or app.exists():
+                raise AssertionError((source,result))
+            try:
+                Lower(source).parse()
+            except ValueError:
+                continue
+            raise AssertionError(source)
+
+
+reject_records(bad_records)
 print(f'Native and MIR record rejection checks passed ({len(bad_records)})')
+
+equal(compare((ROOT/'examples/24_record_functions.axl').read_text(), BIN/'axlc'),
+      (0, b'B\n24\n'))
+equal(compare('''
+struct P { x: int }
+struct Q { y: int }
+fn main() { let q: Q = step({y: 42}, 3) println(q.y) }
+fn step(q: Q, n: int) -> Q {
+    if n == 0 { return q }
+    return step(q, n - 1)
+}
+''', BIN/'axlc'), (0, b'42\n'))
+
+signatures = [
+    'fn f(p: Missing) {} fn main() {}',
+    'fn f() -> Missing {return 1} fn main() {}',
+    'fn main() {let a: Missing = 1}',
+    'struct int {n: int} fn main() {}',
+    'fn main(p: P) {println(p.x)}',
+    'fn main() -> P {return {x: 1}}',
+    'fn f(p: P) -> Q {return p} fn main() {}',
+    'fn f(p: P) -> int {return p.y} fn main() {}',
+    'fn f(p: P) {} fn main() {f({y: 1})}',
+    'fn f(p: P) {} fn main() {f(1)}',
+    'fn main() {let mut a: P = {y: 1}}',
+    'fn main() {let a: P = {x: 1} a.x = 2}',
+    'fn f() -> P {return {x: 1}} fn main() {let a: Q = f()}',
+    'fn f() -> P {return {x: 1}} fn main() {println(f().y)}',
+]
+reject_records('struct P { x: int } struct Q { y: int } ' + body for body in signatures)
+print(f'Named record signature checks passed ({len(signatures)} rejections)')

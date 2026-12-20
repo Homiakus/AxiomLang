@@ -38,3 +38,6 @@
 .equ AST_OFF_VAL,       48
 .equ AST_OFF_LINE,      56
 .equ AST_NODE_SIZE,     64
+
+# Low 16 bits of AST_LET's value hold the resolved annotation.
+.equ LET_MUTABLE, 65536

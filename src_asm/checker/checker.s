@@ -138,6 +138,8 @@ collect_records:
     jz .L_records_ok
     cmpq $AST_STRUCT, AST_OFF_TYPE(%r12)
     jne .L_record_next
+    cmpq $255, AST_OFF_VAL(%r12)
+    je .L_record_bad
     cmpq $0, AST_OFF_NAME_LEN(%r12)
     je .L_record_bad
     movq %r12, %rdi
@@ -182,6 +184,23 @@ collect_records:
     movq $1, %rax
     jmp .L_records_done
 .L_records_ok:
+    # Resolve every signature before collecting function return types.
+    movq pending_annotations(%rip), %r12
+.L_resolve_annotation:
+    testq %r12, %r12
+    jz .L_annotations_done
+    movq %r12, %rdi
+    leaq record_nodes(%rip), %r9
+    movq record_count(%rip), %r10
+    call lookup_node
+    testq %rax, %rax
+    jz .L_record_bad
+    leaq RECORD_BASE(,%r11,2), %rax
+    movq AST_OFF_RIGHT_PTR(%r12), %rdx
+    orq %rax, AST_OFF_VAL(%rdx)
+    movq AST_OFF_NEXT_PTR(%r12), %r12
+    jmp .L_resolve_annotation
+.L_annotations_done:
     xorq %rax, %rax
 .L_records_done:
     popq %r13
@@ -482,6 +501,17 @@ checker_check_node:
     jmp .L_cn_children
 
 .L_cn_fn:
+    # The process entry point is invoked with no arguments and returns a status.
+    cmpq $4, AST_OFF_NAME_LEN(%r12)
+    jne .L_fn_signature
+    movq AST_OFF_NAME_PTR(%r12), %rax
+    cmpl $0x6e69616d, (%rax)
+    jne .L_fn_signature
+    cmpq $0, AST_OFF_RIGHT_PTR(%r12)
+    jne .L_cn_err_type
+    cmpq $TYPE_INT, AST_OFF_VAL(%r12)
+    ja .L_cn_err_type
+.L_fn_signature:
     movq AST_OFF_VAL(%r12), %rax
     cmpq $255, %rax
     je .L_cn_err_type
@@ -544,7 +574,7 @@ checker_check_node:
 
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
-    movzbq AST_OFF_VAL(%r12), %rcx
+    movzwq AST_OFF_VAL(%r12), %rcx
     testq %rcx, %rcx
     jz .L_bind
     cmpq %rcx, %rax
@@ -554,7 +584,7 @@ checker_check_node:
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call chk_add_var
-    testq $256, AST_OFF_VAL(%r12)
+    testq $LET_MUTABLE, AST_OFF_VAL(%r12)
     jz .L_bound
     movq chk_var_cnt(%rip), %rcx
     movb $1, chk_mut-1(%rcx)
@@ -880,7 +910,12 @@ lookup_builtin:
     call checker_infer_type
     popq %rcx
     testq %rax, %rax
-    jz .L_cnc_tnext
+    jnz .L_compare_arg
+    # An opaque word cannot safely satisfy a named record parameter.
+    cmpq $RECORD_BASE, %rcx
+    jae .L_cn_err_type
+    jmp .L_cnc_tnext
+.L_compare_arg:
     cmpq %rcx, %rax
     jne .L_cn_err_type
 .L_cnc_tnext:

@@ -1,0 +1,17 @@
+require [Memory, IO]
+
+fn select(a: Reading, b: Reading) -> Reading {
+    if a.value > b.value { return a }
+    return b
+}
+
+struct Reading { label: str, value: int }
+
+fn main() {
+    let first: Reading = {label: "A", value: 19}
+    let second: Reading = {label: "B", value: 23}
+    let mut best: Reading = select(first, second)
+    best.value = best.value + 1
+    println(best.label)
+    println(best.value)
+}

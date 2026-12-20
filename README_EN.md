@@ -2,7 +2,7 @@
 
 **AxiomLang** is an experimental Linux x86-64 systems language. Its assembly compiler invokes GNU as and ld. Programs use Linux syscalls without libc.
 
-Scalar annotations, arrays, functions, structs, strings, SSE2 and manual arena operations are supported. Type and capability checks are partial. Memory safety, bounded latency and cross-language performance claims have not been established. The legacy axlc_stage1 demo supports literal output only.
+Scalar and [named record annotations](examples/24_record_functions.axl), arrays, functions, structs, strings, SSE2 and manual arena operations are supported. Type and capability checks are partial. Memory safety, bounded latency and cross-language performance claims have not been established. The legacy axlc_stage1 demo supports literal output only.
 
 ## Extended checks
 

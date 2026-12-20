@@ -15,6 +15,8 @@ kw_axiom_spawn:  .ascii "__axiom_spawn"
 .section .bss
 .align 8
 parser_arena:    .quad 0
+.global pending_annotations
+pending_annotations: .quad 0
 p_src_ptr:       .quad 0
 p_src_len:       .quad 0
 p_lex_pos:       .quad 0
@@ -35,6 +37,7 @@ p_has_error:     .quad 0
 # parser_init(src_ptr: %rdi, src_len: %rsi) -> %rax (0 = OK, 1 = ERR)
 # ==============================================================================
 parser_init:
+    movq $0, pending_annotations(%rip)
     pushq %rbp
     movq %rsp, %rbp
     pushq %r12
@@ -588,9 +591,13 @@ parse_u64_slice:
     cmpq $TOK_GT, cur_tok_type(%rip)
     jne .L_df_err
     call next_tok
-    call annotation_type
+    movq %r12, %rdi
+    call parse_annotation
     movq %rax, AST_OFF_VAL(%r12)
-    # Consume annotation until '{' or EOF
+    call next_tok
+    cmpq $TOK_LBRACE, cur_tok_type(%rip)
+    je .L_df_body
+    movq $255, AST_OFF_VAL(%r12)
 .L_df_ret_type:
     movq cur_tok_type(%rip), %rax
     cmpq $TOK_LBRACE, %rax
@@ -652,7 +659,8 @@ parse_param_list:
     cmpq $TOK_COLON, cur_tok_type(%rip)
     jne .L_ppl_link
     call next_tok
-    call annotation_type
+    movq %r14, %rdi
+    call parse_annotation
     movq %rax, AST_OFF_VAL(%r14)
     call next_tok
 
@@ -717,6 +725,18 @@ parse_param_list:
     movq %rax, %r12
     cmpq $TOK_IDENT, cur_tok_type(%rip)
     jne .L_ds_body
+    call annotation_type
+    cmpq $255, %rax
+    jne .L_ds_reserved
+    cmpq $3, cur_tok_len(%rip)
+    jne .L_ds_valid
+    cmpw $0x3669, (%rdi)
+    jne .L_ds_valid
+    cmpb $52, 2(%rdi)
+    jne .L_ds_valid
+.L_ds_reserved:
+    movq $255, AST_OFF_VAL(%r12)
+.L_ds_valid:
     movq p_src_ptr(%rip), %rcx
     addq cur_tok_start(%rip), %rcx
     movq %rcx, AST_OFF_NAME_PTR(%r12)
@@ -890,7 +910,7 @@ parse_stmt:
     call next_tok
     cmpq $TOK_MUT, cur_tok_type(%rip)
     jne .L_sl_name
-    movq $256, %r14
+    movq $LET_MUTABLE, %r14
     call next_tok
 .L_sl_name:
     movq $AST_LET, %rdi
@@ -911,7 +931,8 @@ parse_stmt:
     call next_tok
     cmpq $TOK_IDENT, cur_tok_type(%rip)
     jne .L_sl_err
-    call annotation_type
+    movq %r12, %rdi
+    call parse_annotation
     orq %rax, %r14
     call next_tok
 .L_sl_eq:
@@ -1894,6 +1915,35 @@ parse_primary:
 
 # AST_FN and AST_LET store scalar type in low byte. Bit 8 marks mutable bindings.
 .section .text
+# Scalar annotations resolve immediately. Queue identifier slices with their
+# destination node so later declarations work without enlarging every AST node.
+parse_annotation:
+    pushq %rdi
+    call annotation_type
+    popq %rdx
+    cmpq $255, %rax
+    jne .L_annotation_done
+    cmpq $TOK_IDENT, cur_tok_type(%rip)
+    jne .L_annotation_done
+    pushq %rdx
+    movq $AST_IDENT, %rdi
+    call parser_create_node
+    popq %rdx
+    testq %rax, %rax
+    jz .L_ann_bad
+    movq %rdx, AST_OFF_RIGHT_PTR(%rax)
+    movq p_src_ptr(%rip), %rcx
+    addq cur_tok_start(%rip), %rcx
+    movq %rcx, AST_OFF_NAME_PTR(%rax)
+    movq cur_tok_len(%rip), %rcx
+    movq %rcx, AST_OFF_NAME_LEN(%rax)
+    movq pending_annotations(%rip), %rcx
+    movq %rcx, AST_OFF_NEXT_PTR(%rax)
+    movq %rax, pending_annotations(%rip)
+    xorq %rax, %rax
+.L_annotation_done:
+    ret
+
 annotation_type:
     cmpq $TOK_IDENT, cur_tok_type(%rip)
     jne .L_ann_bad

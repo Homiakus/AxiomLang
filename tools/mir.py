@@ -52,12 +52,16 @@ class Lower:
         self.calls = []
         self.constraints = []
         self.structs = {}
+        self.named_types = set()
         self.fields = {}
 
-    def annotation(self):
+    def annotation(self, *, scalar_only=False):
         kind = self.name()
         if kind not in ('int','str','string','f64'):
-            self.error(f'unsupported type {kind}')
+            if scalar_only:
+                self.error(f'unsupported field type {kind}')
+            self.named_types.add(kind)
+            return kind
         return {'int':I,'str':S,'string':S,'f64':F}[kind]
 
     def error(self, text):
@@ -111,6 +115,8 @@ class Lower:
 
     def structure(self):
         name = self.name()
+        if name in ('int', 'str', 'string', 'f64', 'i64'):
+            self.error('reserved struct name')
         if name in self.structs:
             self.error('duplicate struct')
         self.need('{')
@@ -120,7 +126,7 @@ class Lower:
             if field in self.fields:
                 self.error('ambiguous field name')
             self.need(':')
-            kind = self.annotation()
+            kind = self.annotation(scalar_only=True)
             self.fields[field] = (name, len(fields), kind)
             fields[field] = kind
             if not self.accept(','):
@@ -177,9 +183,23 @@ class Lower:
                     clause.add(self.name())
                 self.need(']')
             grants = clause if grants is None else grants & clause
+        # Collect layouts before lowering any body, including forward references.
+        start = self.pos
+        layouts = {}
+        depth = 0
         while self.token:
-            if self.accept('struct'):
+            if depth == 0 and self.token == 'struct':
+                declaration = self.pos
+                self.pos += 1
                 self.structure()
+                layouts[declaration] = self.pos
+                continue
+            depth += (self.token == '{') - (self.token == '}')
+            self.pos += 1
+        self.pos = start
+        while self.token:
+            if self.pos in layouts:
+                self.pos = layouts[self.pos]
                 continue
             if self.accept('intent'):
                 if not self.token.startswith('"'):
@@ -221,6 +241,9 @@ class Lower:
         for name, arity in self.calls:
             if name not in self.functions or len(self.functions[name]['params']) != arity:
                 self.error(f'invalid call to {name}/{arity}')
+        unknown = self.named_types.difference(self.structs)
+        if unknown:
+            self.error(f'unknown record types {sorted(unknown)}')
         infer(self.functions,self.constraints,self.structs)
         changed = True
         while changed:
