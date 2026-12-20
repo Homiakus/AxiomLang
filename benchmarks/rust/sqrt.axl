@@ -1,0 +1,8 @@
+fn main() {
+    let n = to_int(arg(1))
+    let mut x = f64_from_int(0)
+    for i in 0..n {
+        x = f64_sqrt(f64_add(x, f64_from_int(i)))
+    }
+    println(f64_to_int(f64_mul(x, f64_from_int(1000000))))
+}

@@ -1,0 +1,15 @@
+fn main() {
+    let n = to_int(arg(1))
+    let mut sum = 0
+    for i in 1..n {
+        let mut a = i
+        let mut b = 104729
+        while b > 0 {
+            let r = a - (a / b) * b
+            a = b
+            b = r
+        }
+        sum = sum + a
+    }
+    println(sum)
+}

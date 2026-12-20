@@ -1,0 +1,13 @@
+fn main() {
+    let n = to_int(arg(1))
+    let mut steps = 0
+    for i in 1..n {
+        let mut x = i
+        while x > 1 {
+            let half = x / 2
+            if half * 2 == x { x = half } else { x = x * 3 + 1 }
+            steps = steps + 1
+        }
+    }
+    println(steps)
+}

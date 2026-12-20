@@ -1,0 +1,10 @@
+fn main() {
+    let n = to_int(arg(1))
+    let mut x = 17
+    let mut sum = 0
+    for i in 0..n {
+        x = x * 31 + 7
+        if x > 0 { sum = sum + 1 } else { sum = sum - 1 }
+    }
+    println(sum)
+}

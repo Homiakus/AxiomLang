@@ -2486,6 +2486,10 @@ codegen_expr:
     movq AST_OFF_VAL(%rcx), %rax
     cmpq $0, %rax
     jl .L_ce_bin_stack
+    jz .L_imm_regular
+    cmpq $TOK_SLASH, AST_OFF_VAL(%r12)
+    je .L_div_literal
+.L_imm_regular:
     cmpq $2147483647, %rax
     jg .L_ce_bin_stack
     pushq %rax
@@ -2514,6 +2518,64 @@ codegen_expr:
     je .L_imm_ok
     cmpq $TOK_GE, %rax
     jne .L_ce_bin_stack
+
+    jmp .L_imm_ok
+
+# Positive literal divisor d. Evaluate the dividend exactly once.
+.L_div_literal:
+    pushq %rax
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+    call codegen_expr
+    popq %rdi
+    cmpq $1, %rdi
+    je .L_ce_done
+    bsrq %rdi, %rcx
+    pushq %rcx
+    leaq -1(%rdi), %rax
+    testq %rdi, %rax
+    jz .L_div_power
+
+    # k = floor(log2 d), M = ceil(2^(64+k)/d). Since d > 2^k,
+    # the unsigned quotient fits in one word and M has its top bit set.
+    # Signed imul sees M-2^64, so add x back to the high product.
+    movq $1, %rdx
+    shlq %cl, %rdx
+    xorq %rax, %rax
+    divq %rdi
+    incq %rax
+    pushq %rax
+    leaq div_magic_pre(%rip), %rsi
+    movq $div_magic_pre_len, %rcx
+    call append_to_output
+    popq %rax
+    call append_decimal_u64
+    leaq div_magic_mul(%rip), %rsi
+    movq $div_magic_mul_len, %rcx
+    call append_to_output
+    popq %rax
+    call append_decimal_u64
+    leaq div_magic_end(%rip), %rsi
+    movq $div_magic_end_len, %rcx
+    call append_to_output
+    jmp .L_ce_done
+
+.L_div_power:
+    # Negative dividends need a bias of d-1 before arithmetic shift.
+    leaq div_pow_pre(%rip), %rsi
+    movq $div_pow_pre_len, %rcx
+    call append_to_output
+    movq $64, %rax
+    subq (%rsp), %rax
+    call append_decimal_u64
+    leaq div_pow_shift(%rip), %rsi
+    movq $div_pow_shift_len, %rcx
+    call append_to_output
+    popq %rax
+    call append_decimal_u64
+    leaq insn_imm_rax_suf(%rip), %rsi
+    movq $insn_imm_rax_suf_len, %rcx
+    call append_to_output
+    jmp .L_ce_done
 
 .L_imm_ok:
     # Evaluate LHS directly into %rax (no stack push/pop in target!)
@@ -4143,6 +4205,16 @@ lazy_label: .ascii ".L_lazy_"
 lazy_label_len = . - lazy_label
 lazy_bool: .ascii ":\n    testq %rax, %rax\n    setnz %al\n    movzbq %al, %rax\n"
 lazy_bool_len = . - lazy_bool
+div_magic_pre: .ascii "    movq %rax, %rcx\n    movabsq $"
+div_magic_pre_len = . - div_magic_pre
+div_magic_mul: .ascii ", %rdx\n    imulq %rdx\n    addq %rcx, %rdx\n    shrq $63, %rcx\n    sarq $"
+div_magic_mul_len = . - div_magic_mul
+div_magic_end: .ascii ", %rdx\n    leaq (%rdx,%rcx), %rax\n"
+div_magic_end_len = . - div_magic_end
+div_pow_pre: .ascii "    cqo\n    shrq $"
+div_pow_pre_len = . - div_pow_pre
+div_pow_shift: .ascii ", %rdx\n    addq %rdx, %rax\n    sarq $"
+div_pow_shift_len = . - div_pow_shift
 insn_div:
     .ascii "    testq %rcx, %rcx\n"
     .ascii "    jz axiom_div_zero\n"
