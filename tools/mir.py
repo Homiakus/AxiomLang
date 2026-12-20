@@ -1,4 +1,4 @@
-"""Scalar AxiomLang reference frontend. SSA blocks have positional parameters."""
+"""Typed AxiomLang reference frontend. SSA blocks have positional parameters."""
 import argparse
 import json
 from pathlib import Path
@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-TOKEN = re.compile(r'\s+|//[^\n]*|#[^\n]*|[A-Za-z_]\w*|[0-9]+|->|==|!=|<=|>=|&&|\|\||.', re.ASCII)
+from typed_ir import BUILTINS, I, S, F, builtin, infer
+
+TOKEN = re.compile(r'"[^"\\\n]*"|\.\.|\|>|\s+|//[^\n]*|#[^\n]*|[A-Za-z_]\w*|[0-9]+|->|==|!=|<=|>=|&&|\|\||.', re.ASCII)
 PREC = {'||': 1, '&&': 2, '==': 3, '!=': 3, '<': 4, '>': 4, '<=': 4,
         '>=': 4, '+': 5, '-': 5, '*': 6, '/': 6}
 MIN = -(1 << 63)
@@ -48,6 +50,15 @@ class Lower:
         self.pos = 0
         self.functions = {}
         self.calls = []
+        self.constraints = []
+        self.structs = {}
+        self.fields = {}
+
+    def annotation(self):
+        kind = self.name()
+        if kind not in ('int','str','string','f64'):
+            self.error(f'unsupported type {kind}')
+        return {'int':I,'str':S,'string':S,'f64':F}[kind]
 
     def error(self, text):
         line = self.source.count('\n', 0, self.tokens[self.pos][1]) + 1
@@ -98,23 +109,90 @@ class Lower:
         if self.block['term'] is None:
             self.block['term'] = ['jump', self.edge(i)]
 
+    def structure(self):
+        name = self.name()
+        if name in self.structs:
+            self.error('duplicate struct')
+        self.need('{')
+        fields = {}
+        while not self.accept('}'):
+            field = self.name()
+            if field in self.fields:
+                self.error('ambiguous field name')
+            self.need(':')
+            kind = self.annotation()
+            self.fields[field] = (name, len(fields), kind)
+            fields[field] = kind
+            if not self.accept(','):
+                self.need('}')
+                break
+        if not fields:
+            self.error('empty struct')
+        self.structs[name] = fields
+
+    def record(self):
+        items = {}
+        while not self.accept('}'):
+            field = self.name()
+            if field in items:
+                self.error('duplicate field')
+            self.need(':')
+            items[field] = self.expr()
+            if not self.accept(','):
+                self.need('}')
+                break
+        for name, fields in self.structs.items():
+            if list(items) == list(fields):
+                for field, value in items.items():
+                    self.constraints.append(((self.fn,value),fields[field]))
+                result = self.emit('record', *items.values())
+                self.constraints.append(((self.fn,result),name))
+                return result
+        self.error('expected declared fields in layout order')
+
+    def field(self, obj, store=False):
+        name = self.name()
+        if name not in self.fields:
+            self.error(f'unknown field {name}')
+        owner, offset, kind = self.fields[name]
+        self.constraints.append(((self.fn,obj),owner))
+        index = self.emit('const',offset)
+        if store:
+            self.need('=')
+            value = self.expr()
+            self.emit('field_set',obj,index,value)
+        else:
+            value = self.emit('field_get',obj,index)
+        self.constraints.append(((self.fn,value),kind))
+        return value
+
     def parse(self):
         grants = None
-        if self.accept('require'):
-            grants = set()
+        while self.accept('require'):
+            clause = set()
             self.need('[')
             if not self.accept(']'):
-                grants.add(self.name())
+                clause.add(self.name())
                 while self.accept(','):
-                    grants.add(self.name())
+                    clause.add(self.name())
                 self.need(']')
+            grants = clause if grants is None else grants & clause
         while self.token:
+            if self.accept('struct'):
+                self.structure()
+                continue
+            if self.accept('intent'):
+                if not self.token.startswith('"'):
+                    self.error('expected intent description')
+                self.pos += 1
+                continue
             self.need('fn')
             fn = self.name()
-            if fn in self.functions or fn in ('print', 'println'):
+            if fn in self.functions or fn in BUILTINS or fn in ('print', 'println'):
                 self.error(f'duplicate or reserved function {fn}')
             self.need('(')
-            params = []
+            params, annotations = [], {}
+            self.fn = fn
             while not self.accept(')'):
                 if params:
                     self.need(',')
@@ -123,14 +201,16 @@ class Lower:
                     self.error('duplicate or excess parameter')
                 params.append(param)
                 if self.accept(':'):
-                    self.need('int')
+                    annotations[param] = self.annotation()
             typed = self.accept('->')
             if typed:
-                self.need('int')
+                self.constraints.append(((fn,0),self.annotation()))
             self.seq, self.blocks, self.mutable = 0, [], set()
             self.function = dict(params=params, blocks=self.blocks, effects=set(), calls=set())
             self.functions[fn] = self.function
             self.enter(self.new(params))
+            for param,kind in annotations.items():
+                self.constraints.append(((fn,self.env[param]),kind))
             self.body()
             if self.block['term'] is None:
                 if typed:
@@ -141,6 +221,7 @@ class Lower:
         for name, arity in self.calls:
             if name not in self.functions or len(self.functions[name]['params']) != arity:
                 self.error(f'invalid call to {name}/{arity}')
+        infer(self.functions,self.constraints,self.structs)
         changed = True
         while changed:
             changed = False
@@ -151,10 +232,10 @@ class Lower:
                     changed |= old != len(f['effects'])
         for f in self.functions.values():
             if grants is not None and f['effects'] - grants:
-                self.error('missing IO capability')
+                self.error(f'missing capabilities: {sorted(f["effects"] - grants)}')
             for key in ('effects', 'calls'):
                 f[key] = sorted(f[key])
-        return dict(format='axl.scalar.v1', type='i64', functions=self.functions)
+        return dict(format='axl.typed.v2', structs=self.structs, functions=self.functions)
 
     def body(self):
         self.need('{')
@@ -167,16 +248,19 @@ class Lower:
                 name = self.name()
                 if name in self.env:
                     self.error('duplicate binding')
-                if self.accept(':'):
-                    self.need('int')
+                kind = self.annotation() if self.accept(':') else None
                 self.need('=')
                 value = self.expr()
+                if kind:
+                    self.constraints.append(((self.fn,value),kind))
                 self.env[name] = value
                 if mutable:
                     self.mutable.add(name)
             elif self.accept('return'):
                 value = self.expr()
                 self.block['term'] = ['return', value]
+            elif self.accept('for'):
+                self.for_loop()
             elif self.accept('while'):
                 header = self.new(self.env)
                 self.jump(header)
@@ -195,12 +279,49 @@ class Lower:
                 if self.accept('='):
                     if name not in self.mutable:
                         self.error(f'cannot assign {name}')
+                    old = self.env[name]
                     value = self.expr()
-                    self.env[name] = value
+                    self.env[name] = self.emit('rebind', old, value)
+                elif self.accept('.'):
+                    if name not in self.mutable:
+                        self.error(f'cannot mutate {name}')
+                    self.field(self.env[name],store=True)
+                elif self.accept('['):
+                    if name not in self.mutable:
+                        self.error(f'cannot mutate {name}')
+                    idx = self.expr()
+                    self.need(']')
+                    self.need('=')
+                    self.emit('set', self.env[name], idx, self.expr())
                 else:
                     self.call(name, statement=True)
             self.accept(';')
         self.mutable = outer
+
+    def for_loop(self):
+        name = self.name()
+        if name in self.env:
+            self.error('duplicate loop name')
+        self.need('in')
+        first = self.expr()
+        outer = tuple(self.env)
+        is_range = self.accept('..')
+        end = self.expr() if is_range else self.emit('builtin','len',first)
+        key = '$counter' + str(self.fresh())
+        self.env[key] = first if is_range else self.emit('const',0)
+        header = self.new(self.env)
+        self.jump(header)
+        self.enter(header)
+        cond = self.emit('<',self.env[key],end)
+        work, done = self.new(self.env), self.new(outer)
+        self.block['term'] = ['branch', cond, self.edge(work), self.edge(done)]
+        self.enter(work)
+        self.env[name] = self.env[key] if is_range else self.emit('get',first,self.env[key])
+        self.body()
+        if self.block['term'] is None:
+            self.env[key] = self.emit('+', self.env[key], self.emit('const',1))
+            self.jump(header)
+        self.enter(done)
 
     def branch(self):
         cond = self.expr()
@@ -222,18 +343,25 @@ class Lower:
         if closed:
             self.block['term'] = ['unreachable']
 
-    def call(self, name, statement=False):
-        self.need('(')
-        args = []
-        while not self.accept(')'):
-            if args:
-                self.need(',')
-            args.append(self.expr())
+    def call(self, name, statement=False, pipe=None):
+        args = [] if pipe is None else [pipe]
+        if self.accept('('):
+            if not self.accept(')'):
+                args.append(self.expr())
+                while self.accept(','):
+                    args.append(self.expr())
+                self.need(')')
+        elif pipe is None:
+            self.error('expected call arguments')
         if name in ('print', 'println'):
             if not statement or len(args) != 1:
                 self.error('expected one output argument')
             self.function['effects'].add('IO')
             return self.emit(name, *args)
+        if name in BUILTINS:
+            if len(args) != len(BUILTINS[name][0]):
+                self.error(f'invalid builtin arity: {name}')
+            return self.emit('builtin',name,*args)
         self.calls.append((name, len(args)))
         self.function['calls'].add(name)
         return self.emit('call', name, *args)
@@ -246,6 +374,20 @@ class Lower:
             x = self.emit('-', self.emit('const', 0), self.expr(7))
         elif self.accept('!'):
             x = self.emit('==', self.expr(7), self.emit('const', 0))
+        elif self.accept('{'):
+            x = self.record()
+        elif self.accept('['):
+            items = []
+            while not self.accept(']'):
+                if items:
+                    self.need(',')
+                items.append(self.expr())
+            if not items:
+                self.error('empty array has no element type')
+            x = self.emit('array', *items)
+        elif self.token.startswith('"') and len(self.token)>1:
+            x = self.emit('text',self.token[1:-1])
+            self.pos += 1
         elif self.token.isdigit():
             x = self.emit('const', signed(int(self.token)))
             self.pos += 1
@@ -259,6 +401,13 @@ class Lower:
                 x = self.env[name]
             else:
                 self.error(f'unknown variable {name}')
+        while self.token in ('[','.'):
+            if self.accept('.'):
+                x = self.field(x)
+            else:
+                self.need('[')
+                x = self.emit('get',x,self.expr())
+                self.need(']')
         while PREC.get(self.token, 0) >= threshold:
             op = self.token
             self.pos += 1
@@ -277,11 +426,17 @@ class Lower:
                 x = self.env.pop(key)
             else:
                 x = self.emit(op, x, self.expr(PREC[op]+1))
+        if threshold == 1:
+            while self.accept('|>'):
+                x = self.call(self.name(),pipe=x)
         return x
 
 
 class Machine:
-    def __init__(self, ir, budget=1000000):
+    def __init__(self, ir, budget=1000000, argv=None, files=None):
+        self.maps = []
+        self.argv = argv if argv is not None else [b'program']
+        self.files = files or {}
         self.functions = ir['functions']
         self.remaining = budget
         self.output = []
@@ -299,13 +454,36 @@ class Machine:
             for dest, op, *a in block['code']:
                 if op == 'const':
                     v = a[0]
+                elif op == 'text':
+                    v = a[0].encode()
+                elif op == 'rebind':
+                    v = regs[a[1]]
+                elif op in ('array','record'):
+                    v = [regs[i] for i in a]
+                elif op in ('get','set','field_get','field_set'):
+                    arr, idx = regs[a[0]], regs[a[1]]
+                    if not 0 <= idx < len(arr):
+                        raise Fault(1)
+                    if op in ('set','field_set'):
+                        arr[idx] = regs[a[2]]
+                    v = arr[idx]
+                elif op == 'builtin':
+                    if a[0] == 'exit':
+                        raise Fault(regs[a[1]] & 255)
+                    v = builtin(self,a[0],[regs[i] for i in a[1:]])
                 elif op == 'call':
                     v = self.call(a[0], [regs[i] for i in a[1:]])
                 elif op in ('print', 'println'):
-                    self.output.append(str(regs[a[0]]) + ('\n' if op == 'println' else ''))
+                    item = regs[a[0]]
+                    self.output.append((item if isinstance(item,bytes) else str(item).encode()) +
+                                       (b'\n' if op == 'println' else b''))
                     v = 0
                 else:
-                    v = calculate(op, regs[a[0]], regs[a[1]])
+                    left,right = regs[a[0]],regs[a[1]]
+                    if isinstance(left,bytes):
+                        v = left+right if op=='+' else int((left==right) == (op=='=='))
+                    else:
+                        v = calculate(op,left,right)
                 regs[dest] = v
             term = block['term']
             if term[0] == 'return':
@@ -320,7 +498,7 @@ class Machine:
             status = self.call('main', []) & 255
         except Fault as err:
             status = err.args[0]
-        return status, ''.join(self.output).encode()
+        return status, b''.join(self.output)
 
 
 
@@ -358,11 +536,11 @@ def optimize(ir):
                 for dst, op, *args in reversed(block['code']):
                     if dst in live:
                         continue
-                    if dst in used or op in ('print', 'println', 'call', '/'):
+                    if dst in used or op in ('print', 'println', 'call', '/', 'array', 'set', 'get', 'builtin', 'record', 'field_get', 'field_set'):
                         live.add(dst)
                         changed = True
-                        if op != 'const':
-                            used.update(args[1:] if op == 'call' else args)
+                        if op not in ('const','text'):
+                            used.update(args[1:] if op in ('call','builtin') else args)
         for block in fn['blocks']:
             block['code'] = [row for row in block['code'] if row[0] in live]
     return result
@@ -405,9 +583,38 @@ def assembly(ir):
             for dst, op, *args in block['code']:
                 if op == 'const':
                     emit(f'movabsq ${args[0]}, %rax')
+                elif op == 'text':
+                    data = args[0].encode()
+                    label = f'.Lstr_{name}_{dst}'
+                    emit('.pushsection .rodata')
+                    emit(f'{label}: .quad {len(data)}, {label}+16')
+                    emit('.byte '+','.join(map(str,[*data,0])))
+                    emit('.popsection')
+                    emit(f'leaq {label}(%rip), %rax')
+                elif op == 'rebind':
+                    emit(f'movq {slot(args[1])}, %rax')
+                elif op in ('array','record'):
+                    emit(f'movq ${8*(len(args)+1)}, %rdi')
+                    emit('call axiom_rt_alloc')
+                    emit(f'movq ${len(args)}, (%rax)')
+                    for i, arg in enumerate(args,1):
+                        emit(f'movq {slot(arg)}, %rcx')
+                        emit(f'movq %rcx, {8*i}(%rax)')
+                elif op in ('set','get','builtin','field_get','field_set'):
+                    for reg, i in zip(regs, args[1:] if op=='builtin' else args):
+                        emit(f'movq {slot(i)}, {reg}')
+                    if op != 'builtin':
+                        emit('call axiom_array_'+op.removeprefix('field_'))
+                    elif args[0]=='len':
+                        emit('movq (%rdi), %rax')
+                    elif args[0]=='exit':
+                        emit('movq $60, %rax')
+                        emit('syscall')
+                    else:
+                        emit('call '+BUILTINS[args[0]][2])
                 elif op in ('print', 'println'):
                     emit(f'movq {slot(args[0])}, %rdi')
-                    emit('call axiom_print_i64')
+                    emit('call axiom_print_str' if fn['types'][str(args[0])]==S else 'call axiom_print_i64')
                     if op == 'println':
                         emit('call boot_newline')
                     emit('xorq %rax, %rax')
@@ -418,7 +625,13 @@ def assembly(ir):
                 else:
                     emit(f'movq {slot(args[0])}, %rax')
                     emit(f'movq {slot(args[1])}, %rcx')
-                    if op in ops:
+                    if fn['types'][str(args[0])] == S:
+                        emit('movq %rax, %rdi')
+                        emit('movq %rcx, %rsi')
+                        emit('call axiom_str_concat' if op=='+' else 'call axiom_str_eq')
+                        if op == '!=':
+                            emit('xorq $1, %rax')
+                    elif op in ops:
                         emit(f'{ops[op]} %rcx, %rax')
                     elif op == '/':
                         emit('call boot_div')
@@ -456,6 +669,13 @@ def link(ir, target, runtime):
 
 def compare(source, compiler, runtime='build/bootrt.o'):
     ir = Lower(source).parse()
+    # Differential mode must share inputs across engines. A real process can
+    # observe its filename and host files, while the VM has an explicit fixture.
+    for f in ir['functions'].values():
+        for b in f['blocks']:
+            for row in b['code']:
+                if row[1] == 'builtin' and row[2] in ('arg','read_file'):
+                    raise ValueError('file and argv input require a dedicated test fixture')
     expected = Machine(ir).run()
     optimized = optimize(ir)
     if Machine(optimized).run() != expected:

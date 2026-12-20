@@ -29,12 +29,14 @@ build-asm:
 	@cp -f $(ASM_COMPILER) $(BIN_DIR)/axlc
 	@echo "==> $(ASM_COMPILER) and $(BIN_DIR)/axlc built successfully (Pure Machine Code)."
 
-build-axpm:
+build-axpm: scalar-runtime
 	@echo "==> Building Pure ASM Package Manager $(AXPM)..."
 	@mkdir -p $(BIN_DIR) build/
 	as -g -o build/axpm.o src_asm/axpm/main.s
 	ld -o $(AXPM) build/axpm.o
 	cp tools/project.py $(BIN_DIR)/project.py
+	mkdir -p $(BIN_DIR)/axpm_lib
+	cp tools/mir.py tools/typed_ir.py tools/contracts.py build/bootrt.o $(BIN_DIR)/axpm_lib/
 	@echo "==> $(AXPM) built successfully."
 
 build-lsp:
@@ -64,6 +66,8 @@ install: build-asm build-axpm build-lsp
 	install -d "$(DESTDIR)$(INSTALL_PREFIX)"
 	install -m755 $(ASM_COMPILER) $(BIN_DIR)/axlc $(AXPM) $(LSP_SERVER) "$(DESTDIR)$(INSTALL_PREFIX)"
 	install -m644 $(BIN_DIR)/project.py "$(DESTDIR)$(INSTALL_PREFIX)"
+	install -d "$(DESTDIR)$(INSTALL_PREFIX)/axpm_lib"
+	install -m644 $(BIN_DIR)/axpm_lib/*.py $(BIN_DIR)/axpm_lib/bootrt.o "$(DESTDIR)$(INSTALL_PREFIX)/axpm_lib"
 
 test: build-asm build-axpm build-lsp
 	@echo "==> Running Pure Assembly Verification on Test Suite..."
@@ -166,10 +170,12 @@ run-examples: build-asm
 
 .PHONY: verify
 verify: build-stage1 build-axpm build-lsp scalar-runtime
+	python3 -B tools/contracts.py --check
 	python3 tests/verify.py
 	python3 -B tests/effects.py
 	python3 -B tests/projects.py
 	python3 -B tests/differential.py
+	python3 -B tests/typed.py
 
 .PHONY: mutation-test
 mutation-test: build-stage1
@@ -196,3 +202,4 @@ bootstrap: build-asm scalar-runtime
 	cmp build/pass2/compiler.s build/pass3/compiler.s
 	cmp bin/boot2 bin/boot3
 	python3 -B tests/bootstrap.py
+	python3 -B tests/typed_bootstrap.py

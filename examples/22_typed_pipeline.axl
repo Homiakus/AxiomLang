@@ -1,0 +1,23 @@
+require [Memory, IO]
+
+struct Summary {
+    title: string,
+    count: int
+}
+
+fn square(v: f64) -> f64 {
+    return f64_mul(v, v)
+}
+
+fn main() {
+    let values = [3, 4]
+    let mut energy = f64_from_int(0)
+    for v in values {
+        let term = f64_from_int(v) |> square
+        energy = f64_add(energy, term)
+    }
+    let summary = { title: "Samples", count: len(values) }
+    println(summary.title)
+    println(summary.count)
+    println(f64_to_str(f64_sqrt(energy)))
+}

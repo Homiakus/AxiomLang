@@ -10,120 +10,9 @@
 .equ TYPE_STR_ARR, 6
 
 .section .data
-chk_kw_println: .ascii "println"
-chk_kw_print:   .ascii "print"
-chk_kw_len:     .ascii "len"
-chk_kw_exit:    .ascii "exit"
-chk_kw_argc:    .ascii "args_count"
-chk_kw_arg:     .ascii "arg"
-chk_kw_readf:   .ascii "read_file"
-chk_kw_writef:  .ascii "write_file"
-chk_kw_charat:  .ascii "char_at"
-chk_kw_substr:  .ascii "substr"
-chk_kw_toint:   .ascii "to_int"
-chk_kw_spawn:   .ascii "__axiom_spawn"
-chk_kw_fyield:  .ascii "fiber_yield"
-chk_kw_frun:    .ascii "fiber_run_all"
-chk_kw_frunpar: .ascii "fiber_run_parallel"
-chk_kw_int2str: .ascii "int_to_str"
-chk_kw_fdread:  .ascii "fd_read"
-chk_kw_rerrmsg: .ascii "res_err_msg"
-chk_kw_amark:   .ascii "arena_mark"
-chk_kw_areset:  .ascii "arena_reset"
-chk_kw_aused:   .ascii "arena_used"
-chk_kw_mcreate: .ascii "map_create"
-chk_kw_mset:    .ascii "map_set"
-chk_kw_mget:    .ascii "map_get"
-chk_kw_mhas:    .ascii "map_has"
-chk_kw_rok:     .ascii "res_ok"
-chk_kw_rerr:    .ascii "res_err"
-chk_kw_risok:   .ascii "res_is_ok"
-chk_kw_runwrap: .ascii "res_unwrap"
-chk_kw_tcplis:  .ascii "tcp_listen"
-chk_kw_tcpacc:  .ascii "tcp_accept"
-chk_kw_tcpconn: .ascii "tcp_connect_local"
-chk_kw_fdwrite: .ascii "fd_write"
-chk_kw_fdclose: .ascii "fd_close"
-chk_kw_sleepms: .ascii "sleep_ms"
-chk_kw_timens:  .ascii "time_ns"
-chk_kw_f64fi:   .ascii "f64_from_int"
-chk_kw_f64ti:   .ascii "f64_to_int"
-chk_kw_f64add:  .ascii "f64_add"
-chk_kw_f64sub:  .ascii "f64_sub"
-chk_kw_f64mul:  .ascii "f64_mul"
-chk_kw_f64div:  .ascii "f64_div"
-chk_kw_f64sqrt: .ascii "f64_sqrt"
-chk_kw_f64lt:   .ascii "f64_lt"
-chk_kw_f64ts:   .ascii "f64_to_str"
-chk_kw_syscall: .ascii "sys_call"
-chk_kw_tspawn:  .ascii "thread_spawn"
-chk_kw_tjoin:   .ascii "thread_join"
-chk_kw_ccreate: .ascii "chan_create"
-chk_kw_csend:   .ascii "chan_send"
-chk_kw_crecv:   .ascii "chan_recv"
-chk_kw_acreate: .ascii "atomic_create"
-chk_kw_aadd:    .ascii "atomic_add"
-chk_kw_aload:   .ascii "atomic_load"
-
-# Builtin name, byte length, argument count, required effect mask.
-# Bits: IO 1, Memory 2, Syscall 4, Network 8, Time 16, Thread 32.
-.align 8
-builtin_contracts:
-    .quad chk_kw_println, 7, 1, 1
-    .quad chk_kw_print, 5, 1, 1
-    .quad chk_kw_len, 3, 1, 0
-    .quad chk_kw_exit, 4, 1, 0
-    .quad chk_kw_argc, 10, 0, 0
-    .quad chk_kw_arg, 3, 1, 0
-    .quad chk_kw_readf, 9, 1, 3
-    .quad chk_kw_writef, 10, 2, 1
-    .quad chk_kw_charat, 7, 2, 0
-    .quad chk_kw_substr, 6, 3, 2
-    .quad chk_kw_toint, 6, 1, 0
-    .quad chk_kw_spawn, 13, 1, 2
-    .quad chk_kw_fyield, 11, 0, 2
-    .quad chk_kw_frun, 13, 0, 2
-    .quad chk_kw_frunpar, 18, 1, 34
-    .quad chk_kw_int2str, 10, 1, 2
-    .quad chk_kw_fdread, 7, 2, 3
-    .quad chk_kw_rerrmsg, 11, 1, 2
-    .quad chk_kw_amark, 10, 0, 2
-    .quad chk_kw_areset, 11, 1, 2
-    .quad chk_kw_aused, 10, 0, 2
-    .quad chk_kw_mcreate, 10, 1, 2
-    .quad chk_kw_mset, 7, 3, 2
-    .quad chk_kw_mget, 7, 2, 2
-    .quad chk_kw_mhas, 7, 2, 2
-    .quad chk_kw_rok, 6, 1, 2
-    .quad chk_kw_rerr, 7, 1, 2
-    .quad chk_kw_risok, 9, 1, 2
-    .quad chk_kw_runwrap, 10, 1, 2
-    .quad chk_kw_tcplis, 10, 1, 8
-    .quad chk_kw_tcpacc, 10, 1, 8
-    .quad chk_kw_tcpconn, 17, 1, 8
-    .quad chk_kw_fdwrite, 8, 2, 1
-    .quad chk_kw_fdclose, 8, 1, 1
-    .quad chk_kw_sleepms, 8, 1, 16
-    .quad chk_kw_timens, 7, 0, 16
-    .quad chk_kw_f64fi, 12, 1, 0
-    .quad chk_kw_f64ti, 10, 1, 0
-    .quad chk_kw_f64add, 7, 2, 0
-    .quad chk_kw_f64sub, 7, 2, 0
-    .quad chk_kw_f64mul, 7, 2, 0
-    .quad chk_kw_f64div, 7, 2, 0
-    .quad chk_kw_f64sqrt, 8, 1, 0
-    .quad chk_kw_f64lt, 6, 2, 0
-    .quad chk_kw_f64ts, 10, 1, 2
-    .quad chk_kw_syscall, 8, 4, 4
-    .quad chk_kw_tspawn, 12, 2, 32
-    .quad chk_kw_tjoin, 11, 1, 32
-    .quad chk_kw_ccreate, 11, 1, 34
-    .quad chk_kw_csend, 9, 2, 34
-    .quad chk_kw_crecv, 9, 1, 34
-    .quad chk_kw_acreate, 13, 1, 34
-    .quad chk_kw_aadd, 10, 2, 34
-    .quad chk_kw_aload, 11, 1, 34
-    .quad 0, 0, 0, 0
+.include "src_asm/include/contracts.inc"
+.equ CONTRACT_SIZE, 48
+.equ TYPE_F64, 5
 
 .section .bss
 chk_effects: .quad 0
@@ -600,20 +489,40 @@ checker_check_node:
     leave
     ret
 
-.L_cn_call:
+# Input: AST_CALL in %rdi. Return contract pointer or zero.
+lookup_builtin:
+    pushq %r12
+    pushq %r13
+    movq %rdi, %r12
     leaq builtin_contracts(%rip), %r13
 .L_contract:
     movq (%r13), %rdx
     testq %rdx, %rdx
-    jz .L_cn_beta_done
+    jz .L_contract_none
     movq 8(%r13), %rcx
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
     call chk_slice_eq
     testq %rax, %rax
-    jnz .L_builtin
-    addq $32, %r13
+    jnz .L_contract_hit
+    addq $CONTRACT_SIZE, %r13
     jmp .L_contract
+.L_contract_hit:
+    movq %r13, %rax
+    jmp .L_contract_ret
+.L_contract_none:
+    xorq %rax, %rax
+.L_contract_ret:
+    popq %r13
+    popq %r12
+    ret
+
+.L_cn_call:
+    movq %r12, %rdi
+    call lookup_builtin
+    testq %rax, %rax
+    jz .L_cn_beta_done
+    movq %rax, %r13
 .L_builtin:
     movq chk_effects(%rip), %rax
     cmpq $-1, %rax
@@ -640,10 +549,49 @@ checker_check_node:
 .L_arg_done:
     cmpq 16(%r13), %rcx
     jne .L_cn_err_type
-    leaq chk_kw_spawn(%rip), %rax
+    movq 40(%r13), %rcx
+    movq AST_OFF_CHILD_PTR(%r12), %rdi
+.L_arg_types:
+    testq %rcx, %rcx
+    jz .L_arg_pass
+    pushq %rcx
+    pushq %rdi
+    call checker_infer_type
+    popq %rdi
+    popq %rcx
+    testb %cl, %cl
+    jz .L_arg_next
+    testq %rax, %rax
+    jz .L_arg_next
+    cmpb $7, %cl
+    je .L_sized
+    cmpb $8, %cl
+    je .L_printable
+    cmpb %cl, %al
+    jne .L_cn_err_type
+    jmp .L_arg_next
+.L_sized:
+    cmpq $TYPE_STR, %rax
+    je .L_arg_next
+    cmpq $TYPE_ARR, %rax
+    je .L_arg_next
+    cmpq $TYPE_STR_ARR, %rax
+    jne .L_cn_err_type
+    jmp .L_arg_next
+.L_printable:
+    cmpq $TYPE_INT, %rax
+    je .L_arg_next
+    cmpq $TYPE_STR, %rax
+    jne .L_cn_err_type
+.L_arg_next:
+    shrq $8, %rcx
+    movq AST_OFF_NEXT_PTR(%rdi), %rdi
+    jmp .L_arg_types
+.L_arg_pass:
+    leaq kw_contract___axiom_spawn(%rip), %rax
     cmpq (%r13), %rax
     je .L_worker
-    leaq chk_kw_tspawn(%rip), %rax
+    leaq kw_contract_thread_spawn(%rip), %rax
     cmpq (%r13), %rax
     jne .L_cn_children
 .L_worker:
@@ -855,73 +803,17 @@ checker_infer_type:
     movq $TYPE_UNKNOWN, %rax
     ret
 .L_cit_call:
-    pushq %r12
-    movq %rdi, %r12
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_arg(%rip), %rdx
-    movq $3, %rcx
-    call chk_slice_eq
+    pushq %rdi
+    call lookup_builtin
+    popq %rdi
     testq %rax, %rax
-    jnz .L_cit_call_str
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_readf(%rip), %rdx
-    movq $9, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_substr(%rip), %rdx
-    movq $6, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_int2str(%rip), %rdx
-    movq $10, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_fdread(%rip), %rdx
-    movq $7, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_rerrmsg(%rip), %rdx
-    movq $11, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    leaq chk_kw_f64ts(%rip), %rdx
-    movq $10, %rcx
-    call chk_slice_eq
-    testq %rax, %rax
-    jnz .L_cit_call_str
-
-    # Check user function return type
-    movq AST_OFF_NAME_PTR(%r12), %rdi
-    movq AST_OFF_NAME_LEN(%r12), %rsi
-    call chk_get_fn_ret_type
-    popq %r12
+    jz .L_user_result
+    movq 32(%rax), %rax
     ret
-.L_cit_call_str:
-    popq %r12
-    movq $TYPE_STR, %rax
-    ret
+.L_user_result:
+    movq AST_OFF_NAME_LEN(%rdi), %rsi
+    movq AST_OFF_NAME_PTR(%rdi), %rdi
+    jmp chk_get_fn_ret_type
 
 chk_infer_fn_body_ret:
     # %rdi = stmt list -> %rax = TYPE_*

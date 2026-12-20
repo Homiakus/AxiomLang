@@ -1919,6 +1919,13 @@ annotation_type:
     je .L_ann_string
     cmpq $3, %rcx
     jne .L_ann_bad
+    cmpw $0x3666, (%rdi)
+    jne .L_ann_int
+    cmpb $52, 2(%rdi)
+    jne .L_ann_bad
+    movq $5, %rax
+    ret
+.L_ann_int:
     cmpw $0x6e69, (%rdi)
     jne .L_ann_str
     cmpb $116, 2(%rdi)

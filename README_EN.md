@@ -6,9 +6,9 @@ Scalar annotations, arrays, functions, structs, strings, SSE2 and manual arena o
 
 ## Extended checks
 
-The [scalar SSA frontend](docs/mir.md) offers interpretation, constant folding, dead code elimination and x86-64 generation. Native [region blocks](examples/21_region.axl) restore temporary allocations and reject unsupported data escapes.
+The [typed SSA frontend](docs/mir.md) offers interpretation, constant folding, dead code elimination and x86-64 generation. Native [region blocks](examples/21_region.axl) restore temporary allocations and reject unsupported data escapes.
 
-Use `make bootstrap` to rebuild the [self-hosting subset](docs/bootstrap.md) twice and compare assembly and ELF. The legacy literal demo remains separate. Use `make verify` and `make mutation-test` for regression and mutation checks. The [local dependency graph](docs/packages.md) supports `axpm lock`, `axpm build --locked` and `axpm test --all` with Python 3.11+. Raw system calls now require explicit Syscall permission.
+Use `make bootstrap` to rebuild the [self-hosting subset](docs/bootstrap.md) twice and compare assembly and ELF. The legacy literal demo remains separate. Use `make verify` and `make mutation-test` for regression and mutation checks. The [local dependency graph](docs/packages.md) supports `axpm lock`, `axpm build --locked`, `axpm verify --locked` and `axpm test --all` with Python 3.11+. Raw system calls now require explicit Syscall permission.
 
 ## Prerequisites and Building
 

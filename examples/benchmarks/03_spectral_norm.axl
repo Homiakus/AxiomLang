@@ -16,9 +16,10 @@ fn multiply(u, v, transpose) {
 
 fn main() {
     let one = f64_from_int(1)
+    let zero = f64_from_int(0)
     let u = [one,one,one,one,one,one,one,one]
-    let v = [0,0,0,0,0,0,0,0]
-    let w = [0,0,0,0,0,0,0,0]
+    let v = [zero,zero,zero,zero,zero,zero,zero,zero]
+    let w = [zero,zero,zero,zero,zero,zero,zero,zero]
     for iter in 0..10 {
         multiply(u, w, 0)
         multiply(w, v, 1)

@@ -15,7 +15,7 @@ effects = Lower('fn main() { f() } fn f() { g() } fn g() { println(1) }').parse(
 equal(effects['functions']['main']['effects'], ['IO'])
 for invalid in ('require [] fn main() { f() } fn f() { println(1) }',
                 'fn main() { let x = 0 x = 1 }', 'fn main() { if 0 { let x = 1 } return x }',
-                'fn main() { x() }', 'fn main() { let s = "string" }'):
+                'fn main() { x() }', 'fn main() { let s: int = "string" }'):
     try:
         Lower(invalid).parse()
     except ValueError:

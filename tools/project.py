@@ -98,7 +98,7 @@ def graph(root):
 
 def main():
     parser = argparse.ArgumentParser(prog="axpm")
-    parser.add_argument("command", choices=["lock", "tree", "check", "build", "run", "test"])
+    parser.add_argument("command", choices=["verify", "lock", "tree", "check", "build", "run", "test"])
     parser.add_argument("--locked", action="store_true")
     parser.add_argument("--all", action="store_true")
     args = parser.parse_args()
@@ -118,6 +118,14 @@ def main():
         return 0
     if args.locked and (not lock.is_file() or lock.read_text() != snapshot):
         raise ValueError("missing or stale axiom.lock, review changes and run axpm lock")
+    if args.command == 'verify':
+        library = COMPILER.parent / 'axpm_lib'
+        sys.path.insert(0, str(library))
+        sys.dont_write_bytecode = True
+        from mir import compare
+        status, output = compare("\n".join(sources), COMPILER, library/'bootrt.o')
+        print(f'{name}: four executions agree, exit {status}, stdout {len(output)} bytes')
+        return status
     units = [(name, sources[-1])]
     if args.command == "test":
         paths = sorted((root / 'tests').rglob('*.axl')) if args.all else [root / 'tests/main.axl']

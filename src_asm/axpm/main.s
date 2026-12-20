@@ -17,6 +17,7 @@ axpm_usage:
     .ascii "   axpm lock | tree | check   - Local dependency graph (Python 3.11+)\n"
     .ascii "   axpm build|run|test --locked   - Verify axiom.lock before building\n"
     .ascii "   axpm test --all             - Discover tests/**/*.axl\n"
+    .ascii "   axpm verify [--locked]     - Execute and compare both MIR and native builds\n"
 axpm_usage_len = . - axpm_usage
 
 python_bin: .asciz "/usr/bin/python3"
@@ -24,6 +25,7 @@ isolated: .asciz "-I"
 project_name: .asciz "project.py"
 cmd_lock: .asciz "lock"
 cmd_check: .asciz "check"
+cmd_verify: .asciz "verify"
 cmd_tree: .asciz "tree"
 str_cmd_init:  .asciz "init"
 str_cmd_build: .asciz "build"
@@ -147,6 +149,10 @@ _start:
     testl %eax, %eax
     jz handle_project
     leaq cmd_lock(%rip), %rsi
+    call strcmp
+    testl %eax, %eax
+    jz handle_project
+    leaq cmd_verify(%rip), %rsi
     call strcmp
     testl %eax, %eax
     jz handle_project
