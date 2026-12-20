@@ -63,3 +63,36 @@ print('Typed IR, ABI, aggregate and rejection checks passed')
 
 equal(compare((ROOT/'examples/22_typed_pipeline.axl').read_text(),BIN/'axlc'),
       (0,b'Samples\n2\n5.000000\n'))
+
+# Exercise the assembler frontend directly, independently of MIR lowering.
+with TemporaryDirectory() as folder:
+    path = Path(folder)/'array.axl'
+    app = Path(folder)/'app'
+    for body in [
+        'let a = [1, f64_from_int(2)]',
+        'let a = [f64_from_int(2), 1]',
+        'let a = [1] println(a["x"])',
+        'let mut a = [1] a[f64_from_int(0)] = 1',
+        'let mut a = [1] a[0] = f64_from_int(1)',
+        'let mut a = [f64_from_int(1)] a[0] = 1',
+        'let a = [1] let b = a let x = f64_sqrt(b[0])',
+        'let a = [f64_from_int(1)] for x in a { println(x) }',
+        'let a = 7 println(a[0])',
+        'let mut a = f64_from_int(2) a[0] = 1',
+        'for x in 42 { println(x) }',
+        'for x in 0.."bad" { println(x) }',
+    ]:
+        path.write_text('fn main() { ' + body + ' }')
+        result = subprocess.run([BIN/'axlc',path,'-o',app], capture_output=True,timeout=5)
+        if result.returncode != 2 or b'type mismatch' not in result.stderr or app.exists():
+            raise AssertionError((body,result))
+
+equal(compare('''fn main() {
+    let mut a = [f64_from_int(1), f64_from_int(4)]
+    a[0] = f64_sqrt(a[1])
+    let x: f64 = a[0]
+    println(f64_to_str(x))
+    println(len(a))
+    for v in a { println(f64_to_str(v)) }
+}''', BIN/'axlc'), (0,b'2.000000\n2\n2.000000\n4.000000\n'))
+print('Native array and range checks passed')

@@ -13,6 +13,10 @@
 .include "src_asm/include/contracts.inc"
 .equ CONTRACT_SIZE, 48
 .equ TYPE_F64, 5
+# 7 and 8 are reserved for builtin argument classes.
+.equ TYPE_INT_ARR, 9
+.equ TYPE_F64_ARR, 10
+.equ TYPE_STRUCT_ARR, 11
 
 .section .bss
 chk_effects: .quad 0
@@ -246,24 +250,24 @@ checker_check_node:
     movq AST_OFF_CHILD_PTR(%r12), %r13
     testq %r13, %r13
     jz .L_cn_actor_skip
-    movq %r13, %rdi
-    call checker_infer_type
-    cmpq $TYPE_STR, %rax
-    sete %al
-    movzbq %al, %rax
-    pushq %rax
+    pushq $TYPE_UNKNOWN
 .L_element_next:
-    movq AST_OFF_NEXT_PTR(%r13), %r13
-    testq %r13, %r13
-    jz .L_elements_done
     movq %r13, %rdi
     call checker_infer_type
-    cmpq $TYPE_STR, %rax
-    sete %al
-    cmpb (%rsp), %al
-    je .L_element_next
+    testq %rax, %rax
+    jz .L_element_advance
+    cmpq $TYPE_UNKNOWN, (%rsp)
+    je .L_element_remember
+    cmpq (%rsp), %rax
+    je .L_element_advance
     popq %rax
     jmp .L_cn_err_type
+.L_element_remember:
+    movq %rax, (%rsp)
+.L_element_advance:
+    movq AST_OFF_NEXT_PTR(%r13), %r13
+    testq %r13, %r13
+    jnz .L_element_next
 .L_elements_done:
     popq %rax
     jmp .L_cn_actor_skip
@@ -403,10 +407,17 @@ checker_check_node:
     jnz .L_cn_err
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
+    movq AST_OFF_CHILD_PTR(%r12), %rcx
+    cmpq $AST_EXPR_BIN, AST_OFF_TYPE(%rcx)
+    jne .L_for_collection
+    cmpq $TOK_DOTDOT, AST_OFF_VAL(%rcx)
     movq $TYPE_INT, %rdx
-    cmpq $TYPE_STR_ARR, %rax
-    jne .L_cnf_add
-    movq $TYPE_STR, %rdx
+    je .L_cnf_add
+.L_for_collection:
+    call chk_collection_element
+    testq %rax, %rax
+    js .L_cn_err_type
+    movq %rax, %rdx
 .L_cnf_add:
     # Preserve element kind until codegen, after the checker has left this scope.
     movq %rdx, AST_OFF_VAL(%r12)
@@ -437,25 +448,10 @@ checker_check_node:
     jz .L_assign_plain
     cmpq $AST_INDEX, AST_OFF_TYPE(%rcx)
     jne .L_cn_children
-    cmpq $TYPE_INT, %rax
-    je .L_cn_err_type
-    cmpq $TYPE_STR, %rax
-    je .L_cn_err_type
-    cmpq $TYPE_STR_ARR, %rax
-    je .L_store_string
-    cmpq $TYPE_ARR, %rax
-    jne .L_cn_children
-    movq AST_OFF_CHILD_PTR(%r12), %rdi
-    call checker_infer_type
-    cmpq $TYPE_STR, %rax
-    je .L_cn_err_type
-    jmp .L_cn_children
-.L_store_string:
-    movq AST_OFF_CHILD_PTR(%r12), %rdi
-    call checker_infer_type
-    cmpq $TYPE_STR, %rax
-    jne .L_cn_err_type
-    jmp .L_cn_children
+    call chk_collection_element
+    testq %rax, %rax
+    js .L_cn_err_type
+    jmp .L_assign_plain
 .L_assign_plain:
     movq %rax, %r13
     movq AST_OFF_CHILD_PTR(%r12), %rdi
@@ -469,14 +465,44 @@ checker_check_node:
     jmp .L_cn_children
 
 .L_cn_index:
+    # Assignment targets have the base name on the parent, but share
+    # the same index expression layout with reads.
+    movq AST_OFF_RIGHT_PTR(%r12), %rdi
+    call checker_infer_type
+    cmpq $TYPE_INT, %rax
+    ja .L_cn_err_type
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     testq %rdi, %rdi
     jz .L_cn_children
     call checker_infer_type
-    cmpq $TYPE_STR_ARR, %rax
-    jne .L_cn_children
-    movq $TYPE_STR, AST_OFF_VAL(%r12)
+    call chk_collection_element
+    testq %rax, %rax
+    js .L_cn_err_type
+    movq %rax, AST_OFF_VAL(%r12)
     jmp .L_cn_children
+
+# Decode a collection in %rax. Unknown parameters stay unconstrained.
+# This routine is also called by inference outside a checker frame.
+chk_collection_element:
+    testq %rax, %rax
+    jz .L_cit_unk
+    cmpq $TYPE_ARR, %rax
+    je .L_cit_unk
+    cmpq $TYPE_STR_ARR, %rax
+    jae chk_element_type
+    movq $-1, %rax
+    ret
+chk_element_type:
+    cmpq $TYPE_STR_ARR, %rax
+    je .L_cit_str
+    cmpq $TYPE_INT_ARR, %rax
+    je .L_cit_int
+    cmpq $TYPE_STRUCT_ARR, %rax
+    je .L_cit_struct
+    cmpq $TYPE_F64_ARR, %rax
+    jne .L_cit_unk
+    movq $TYPE_F64, %rax
+    ret
 .L_cn_ident:
     movq AST_OFF_NAME_PTR(%r12), %rdi
     movq AST_OFF_NAME_LEN(%r12), %rsi
@@ -576,7 +602,7 @@ lookup_builtin:
     cmpq $TYPE_ARR, %rax
     je .L_arg_next
     cmpq $TYPE_STR_ARR, %rax
-    jne .L_cn_err_type
+    jb .L_cn_err_type
     jmp .L_arg_next
 .L_printable:
     cmpq $TYPE_INT, %rax
@@ -673,8 +699,6 @@ lookup_builtin:
     jmp .L_cn_children
 
 .L_cn_bin:
-    cmpq $TOK_DOTDOT, AST_OFF_VAL(%r12)
-    je .L_cn_children
 
     movq AST_OFF_CHILD_PTR(%r12), %rdi
     call checker_infer_type
@@ -779,9 +803,7 @@ checker_infer_type:
     jne .L_cit_scalar
     movq AST_OFF_CHILD_PTR(%rdi), %rdi
     call checker_infer_type
-    cmpq $TYPE_STR_ARR, %rax
-    je .L_cit_str
-    jmp .L_cit_unk
+    jmp chk_element_type
 .L_cit_scalar:
     cmpq $AST_INT, %rax
     je .L_cit_int
@@ -953,12 +975,28 @@ chk_get_fn_params:
     ret
 .L_cit_arr:
     movq AST_OFF_CHILD_PTR(%rdi), %rdi
+.L_array_probe:
     testq %rdi, %rdi
     jz .L_cit_arr_plain
+    pushq AST_OFF_NEXT_PTR(%rdi)
     call checker_infer_type
+    popq %rdi
+    testq %rax, %rax
+    jz .L_array_probe
+    movq $TYPE_STR_ARR, %rdx
     cmpq $TYPE_STR, %rax
+    je .L_array_result
+    movq $TYPE_INT_ARR, %rdx
+    cmpq $TYPE_INT, %rax
+    je .L_array_result
+    movq $TYPE_F64_ARR, %rdx
+    cmpq $TYPE_F64, %rax
+    je .L_array_result
+    movq $TYPE_STRUCT_ARR, %rdx
+    cmpq $TYPE_STRUCT, %rax
     jne .L_cit_arr_plain
-    movq $TYPE_STR_ARR, %rax
+.L_array_result:
+    movq %rdx, %rax
     ret
 .L_cit_arr_plain:
     movq $TYPE_ARR, %rax
